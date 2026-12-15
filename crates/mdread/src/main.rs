@@ -345,7 +345,9 @@ fn main() {
     // MDREAD_SMOKE=1: exit 0 as soon as the first page reports DOMContentLoaded
     // through IPC (proof the protocol handler served it and the WebView
     // rendered), or 3 on timeout. Lets tests and scripts verify the full
-    // window → protocol → render pipeline; the window is never shown.
+    // window → protocol → render pipeline; the window is never shown. With
+    // MDREAD_SMOKE_FIND=<text> the report also says whether <text> is on
+    // the page (found=1 or found=0).
     //
     // MDREAD_SMOKE_EXPORT=<dir>: after the page loads, press Ctrl+S / Ctrl+H /
     // Ctrl+W and click the three tray buttons through the page itself; every
@@ -1550,6 +1552,8 @@ fn glue_script(dark_mode: bool) -> String {
         .replace("__PROTO_BASE__", proto_base())
         .replace("__DARK__", if dark_mode { "true" } else { "false" })
         .replace("__TEXTS__", &texts::page_texts_json())
+        // The smoke test's text to look for on the page (MDREAD_SMOKE_FIND).
+        .replace("__SMOKE_FIND__", &js_string(&std::env::var("MDREAD_SMOKE_FIND").unwrap_or_default()))
 }
 
 // Runs before the page's own scripts on every navigation. Handles: scroll
@@ -1922,10 +1926,22 @@ const GLUE_JS: &str = r##"
       if (y && !location.hash) window.scrollTo(0, parseInt(y, 10));
     } catch (e) {}
     // The load report names what the WebView actually rendered of ITA-MD
-    // (chips of an annotated source, dimmed stubs of a compiled preview).
+    // (chips of an annotated source, dimmed stubs of a compiled preview),
+    // its internal links (each target as id:TAG, or "missing"), anchors
+    // left as text, and, for the smoke test, whether a text is on the page.
     var chips = document.querySelectorAll('.imd-chip').length;
     var stubs = document.querySelectorAll('.imd-nd').length;
-    try { window.ipc.postMessage('loaded:itamd-chips=' + chips + ',itamd-stubs=' + stubs); } catch (e) {}
+    var targets = Array.prototype.map.call(document.querySelectorAll('a[href^="#"]'), function(a){
+      var id = decodeURIComponent(a.getAttribute('href').slice(1));
+      var t = id ? document.getElementById(id) : null;
+      return t ? id + ':' + t.tagName : 'missing';
+    }).join('|');
+    var text = document.body ? document.body.innerText : '';
+    var report = 'itamd-chips=' + chips + ',itamd-stubs=' + stubs + ',internal-links=' + targets +
+      ',raw-anchors=' + (text.match(/\{#/g) || []).length;
+    var FIND = __SMOKE_FIND__;
+    if (FIND) report += ',found=' + (text.indexOf(FIND) >= 0 ? 1 : 0);
+    try { window.ipc.postMessage('loaded:' + report); } catch (e) {}
   });
   document.addEventListener('click', function(e){
     var link = e.target && e.target.closest ? e.target.closest('a') : null;
@@ -2361,7 +2377,7 @@ mod tests {
     #[test]
     fn test_glue_js_placeholders_are_all_replaced() {
         let script = with_lang(Lang::En, || glue_script(false));
-        for placeholder in ["__PROTO_BASE__", "__DARK__", "__TEXTS__"] {
+        for placeholder in ["__PROTO_BASE__", "__DARK__", "__TEXTS__", "__SMOKE_FIND__"] {
             assert!(!script.contains(placeholder), "{placeholder} replaced");
         }
         assert!(script.contains("var DARK = false;"));

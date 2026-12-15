@@ -48,44 +48,97 @@ fn first_page_actually_renders() {
     assert!(stderr.contains("smoke test OK"), "stderr:\n{stderr}");
 }
 
-/// The ITA-MD example of the handbook (docs/ITA-MD/przyklady).
+/// The ITA-MD example of the handbook (docs/ITA-MD/examples): the service
+/// catalogue with English (`catalogue.md`) or Polish (`katalog.md`)
+/// keywords, its settings, vocabulary and fact sets.
 fn itamd_example(name: &str) -> std::path::PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("..")
         .join("..")
         .join("docs")
         .join("ITA-MD")
-        .join("przyklady")
+        .join("examples")
         .join(name)
 }
 
-/// Run the smoke mode and return the page's load report, e.g.
-/// `itamd-chips=12,itamd-stubs=0` (counted in the rendered DOM).
-fn smoke_report(args: &[&std::ffi::OsStr]) -> (usize, usize) {
+/// What the page reported after loading (counted in the rendered DOM).
+struct LoadReport(String);
+
+impl LoadReport {
+    fn number(&self, key: &str) -> usize {
+        self.value(key).parse().unwrap_or_else(|_| panic!("{key} is not a number in: {}", self.0))
+    }
+
+    fn value(&self, key: &str) -> &str {
+        let key = format!("{key}=");
+        let at = self.0.find(&key).unwrap_or_else(|| panic!("no {key} in: {}", self.0));
+        self.0[at + key.len()..].split([',', ')']).next().unwrap()
+    }
+}
+
+/// Run the smoke mode on `args` and return the page's load report, e.g.
+/// `itamd-chips=12,itamd-stubs=0,internal-links=delivery:H2,raw-anchors=0`.
+/// `find`: a text the page reports as found or not (MDREAD_SMOKE_FIND).
+fn smoke_report(args: &[&std::ffi::OsStr], find: Option<&str>) -> LoadReport {
     let _guard = serial();
-    let out = Command::new(env!("CARGO_BIN_EXE_mdread"))
-        .args(args)
-        .env("MDREAD_SMOKE", "1")
-        .env("MDFILES_LANG", "pl")
-        .output()
-        .unwrap();
+    let mut command = Command::new(env!("CARGO_BIN_EXE_mdread"));
+    command.args(args).env("MDREAD_SMOKE", "1").env("MDFILES_LANG", "pl");
+    if let Some(text) = find {
+        command.env("MDREAD_SMOKE_FIND", text);
+    }
+    let out = command.output().unwrap();
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(out.status.success(), "exit {:?}; stderr:\n{stderr}", out.status.code());
-    let number = |key: &str| -> usize {
-        let at = stderr.find(key).unwrap_or_else(|| panic!("no {key} in stderr:\n{stderr}"));
-        stderr[at + key.len()..].chars().take_while(char::is_ascii_digit).collect::<String>().parse().unwrap()
-    };
-    (number("itamd-chips="), number("itamd-stubs="))
+    let line = stderr
+        .lines()
+        .find(|l| l.contains("smoke test OK (page loaded; "))
+        .unwrap_or_else(|| panic!("no load report in stderr:\n{stderr}"));
+    eprintln!("{line}");
+    LoadReport(line.to_string())
 }
 
 #[test]
 fn itamd_source_renders_its_directives_as_chips() {
-    let source = itamd_example("cennik-fragment.md");
-    let (chips, stubs) = smoke_report(&[source.as_os_str()]);
-    // 4 blocks, 1 inline group (2 chips: JEŻELI and the closing bracket),
-    // 7 rows, 1 table directive.
-    assert_eq!(chips, 4 + 2 + 7 + 1, "ITA-MD chips rendered");
-    assert_eq!(stubs, 0, "an annotated source has no stubs");
+    // The same catalogue with English and with Polish keywords renders the
+    // same chips.
+    for name in ["catalogue.md", "katalog.md"] {
+        let report = smoke_report(&[itamd_example(name).as_os_str()], None);
+        assert_eq!(report.number("itamd-chips"), ITAMD_EXAMPLE_CHIPS, "{name}: ITA-MD chips rendered");
+        assert_eq!(report.number("itamd-stubs"), 0, "{name}: an annotated source has no stubs");
+        // The anchor is the heading's id, the link points at it, and no
+        // anchor is left as text.
+        assert_eq!(report.value("internal-links"), "delivery:H2", "{name}");
+        assert_eq!(report.number("raw-anchors"), 0, "{name}");
+    }
+}
+
+/// Chips of the annotated catalogue example, measured in the rendered page:
+/// 4 block directives plus the 3 branches of the delivery IF / ELSE IF /
+/// ELSE chain count 1 + 1 + 1 + 1 + 3 = 7, 1 inline group 2 (IF and the
+/// closing bracket), 2 rows; the table directive is one of the blocks.
+const ITAMD_EXAMPLE_CHIPS: usize = 11;
+
+/// An ITA-MD source with an anchor, a link to it and a link to an anchor
+/// that does not exist: the anchor becomes the element's id, the first
+/// link a link, the second one plain text.
+#[test]
+fn itamd_anchors_become_ids_and_links_to_missing_anchors_text() {
+    let dir = std::env::temp_dir().join(format!("mdread_smoke_anchors_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let doc = dir.join("anchors.md");
+    std::fs::write(
+        &doc,
+        "# Anchors\n\n## {#prices} 1. Prices\n\n> \u{1f500} \u{27e6}IF express\u{27e7}\n\n\
+         a. Express delivery within a day.\n> \u{1f500} \u{27e6}END\u{27e7}\n\n\n\
+         See [the prices](#prices) and [the vanished part](#gone).\n",
+    )
+    .unwrap();
+    let report = smoke_report(&[doc.as_os_str()], Some("See the prices and the vanished part."));
+    assert_eq!(report.value("internal-links"), "prices:H2", "only the link to an existing anchor stays a link");
+    assert_eq!(report.number("raw-anchors"), 0);
+    assert_eq!(report.number("found"), 1, "the missing anchor's link text is on the page as text");
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// The save tray and shortcuts end to end in the interface language `lang`:
@@ -210,12 +263,19 @@ fn export_button_publishes_to_the_configured_server() {
 
 #[test]
 fn itamd_profile_preview_renders_the_compiled_text() {
-    let source = itamd_example("cennik-fragment.md");
-    let facts = itamd_example("fakty-T3.json");
-    let (chips, stubs) = smoke_report(&["--itamd-profile".as_ref(), facts.as_os_str(), source.as_os_str()]);
-    assert_eq!(chips, 0, "a compiled preview shows no directives");
-    // T3: lit. c and d, E3, and the E5.2/E5.3 rows are stubs.
-    assert_eq!(stubs, 5, "dimmed stubs rendered");
+    // Basic: points c (Premium only) and d (express) and row 3.2
+    // (insurance) are stubs; Premium: only row 3.1 (gift wrapping).
+    for name in ["catalogue.md", "katalog.md"] {
+        for (facts, expected_stubs) in [("facts-basic.json", 3), ("facts-premium.json", 1)] {
+            let args: Vec<std::ffi::OsString> =
+                vec!["--itamd-profile".into(), itamd_example(facts).into(), itamd_example(name).into()];
+            let args: Vec<&std::ffi::OsStr> = args.iter().map(|a| a.as_os_str()).collect();
+            let report = smoke_report(&args, None);
+            assert_eq!(report.number("itamd-chips"), 0, "{name} {facts}: a compiled preview shows no directives");
+            assert_eq!(report.number("itamd-stubs"), expected_stubs, "{name} {facts}: dimmed stubs rendered");
+            assert_eq!(report.number("raw-anchors"), 0, "{name} {facts}");
+        }
+    }
 }
 
 // ---- diagrams for Word in light and dark mode ------------------------------
