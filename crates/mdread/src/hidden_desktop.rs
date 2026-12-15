@@ -26,6 +26,12 @@ use windows_sys::Win32::System::Threading::{
 /// Set in the copy on the hidden desktop, so it does not start another one.
 const ON_HIDDEN_DESKTOP: &str = "MDREAD_SMOKE_HIDDEN_DESKTOP";
 
+/// Set only on a machine without a user (CI): run on the current desktop.
+/// A Windows CI runner is a service session where WebView2 cannot start on
+/// a second desktop ("Invalid window handle"), and there is nobody whose
+/// focus a test could take. Never set on a computer someone works on.
+const ON_CURRENT_DESKTOP: &str = "MDREAD_SMOKE_ON_CURRENT_DESKTOP";
+
 /// The copy has its own 60 s watchdog; this is the outer limit.
 const WAIT_MS: u32 = 120_000;
 
@@ -37,6 +43,10 @@ fn wide(s: &OsStr) -> Vec<u16> {
 /// exit code. `None` in the copy itself (it is already there).
 pub fn run_smoke_on_hidden_desktop() -> Option<i32> {
     if std::env::var_os(ON_HIDDEN_DESKTOP).is_some() {
+        return None;
+    }
+    if std::env::var_os(ON_CURRENT_DESKTOP).is_some() {
+        eprintln!("mdread: smoke test on the current desktop ({ON_CURRENT_DESKTOP} is set: a machine without a user)");
         return None;
     }
     let name = format!("mdread-smoke-{}", std::process::id());

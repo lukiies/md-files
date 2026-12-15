@@ -6,6 +6,12 @@ on:
     tags: ["v*"]
   pull_request:
 
+# A CI runner has no user whose focus a test could take, and on its service
+# session WebView2 cannot start on a second desktop: mdread's smoke runs stay
+# on the runner's own desktop (on a computer they always use a hidden one).
+env:
+  MDREAD_SMOKE_ON_CURRENT_DESKTOP: "1"
+
 jobs:
   build:
     strategy:
