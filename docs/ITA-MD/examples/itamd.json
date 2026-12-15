@@ -1,0 +1,12 @@
+{
+  "standard": "ITA-MD 1.2",
+  "stubs": {
+    "block": "Not included in your plan.",
+    "cell": "not included"
+  },
+  "levels": {
+    "fact": "plan",
+    "values": ["Basic", "Standard", "Premium"]
+  },
+  "constants": ["Courier", "Pickup"]
+}
