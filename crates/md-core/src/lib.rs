@@ -25,6 +25,7 @@ use std::path::{Component, Path, PathBuf};
 use pulldown_cmark::{html, CodeBlockKind, Event, Options, Parser, Tag, TagEnd};
 
 pub mod export;
+pub mod i18n;
 pub mod itamd;
 pub mod json;
 mod source;
