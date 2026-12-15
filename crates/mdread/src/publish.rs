@@ -343,6 +343,13 @@ async fn upload_async(job: &Upload<'_>) -> Result<Uploaded, String> {
     Ok(Uploaded::Written)
 }
 
+// The test SSH/SFTP server, shared with the smoke tests. Declared here (not
+// inside `mod tests`) so the path only walks through folders that exist —
+// Linux and macOS resolve `..` on the file system, Windows by text.
+#[cfg(test)]
+#[path = "../tests/support/sftp_server.rs"]
+mod sftp_server;
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -396,8 +403,7 @@ mod tests {
 
     // ---- uploads against an SSH/SFTP server inside the test ---------------
 
-    #[path = "../../../tests/support/sftp_server.rs"]
-    mod sftp_server;
+    use super::sftp_server;
 
     struct Fixture {
         dir: PathBuf,
