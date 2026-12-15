@@ -39,6 +39,9 @@ use wry::WebViewBuilder;
 #[cfg(windows)]
 use wry::WebViewBuilderExtWindows;
 
+#[cfg(windows)]
+mod hidden_desktop;
+
 use md_core::i18n::pick;
 use md_core::itamd;
 use md_core::{percent_decode, percent_encode, t};
@@ -359,6 +362,14 @@ fn main() {
         || smoke_export.is_some()
         || smoke_diagrams.is_some()
         || std::env::var_os("MDREAD_SMOKE_PUBLISH").is_some();
+    // A smoke run never touches the user's desktop: the work happens in a
+    // copy on a hidden desktop of its own (hidden_desktop.rs).
+    #[cfg(windows)]
+    if smoke_test {
+        if let Some(code) = hidden_desktop::run_smoke_on_hidden_desktop() {
+            std::process::exit(code);
+        }
+    }
     if smoke_test {
         // 60 s: the first start of WebView2 on a fresh machine (a CI runner,
         // a new install folder) can take well over 20 s.
@@ -466,6 +477,8 @@ fn main() {
         .with_url(page_url(&initial, None))
         .with_custom_protocol("mdfiles".to_string(), protocol)
         .with_initialization_script(&init_script)
+        // A smoke run's WebView never asks for the keyboard focus.
+        .with_focused(!smoke_test)
         .with_ipc_handler(ipc);
 
     // On Windows, wry maps custom protocols to `<http|https>://mdfiles.localhost`

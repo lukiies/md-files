@@ -29,6 +29,13 @@ ssh2-config = "0.10"
 tokio = { version = "1", features = ["rt", "time", "net"] }
 arboard = { version = "3", default-features = false }
 
+[target.'cfg(windows)'.dependencies]
+# Smoke runs on a hidden desktop of their own (src/hidden_desktop.rs).
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation", "Win32_Graphics_Gdi", "Win32_Security", "Win32_System_Console",
+    "Win32_System_StationsAndDesktops", "Win32_System_Threading",
+] }
+
 [dev-dependencies]
 rand = "0.10"
 zip = { version = "2", default-features = false, features = ["deflate"] }

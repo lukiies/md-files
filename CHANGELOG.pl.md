@@ -48,6 +48,11 @@ i ciemnego trybu.
   `itamd-vocabulary.json`.
 - **Dokumentacja** — README, historia zmian i podręcznik najpierw po
   angielsku, obok wersje polskie.
+- **mdread** — w Windows tryby testów dymnych (`MDREAD_SMOKE…`) działają na
+  osobnym pulpicie, który nigdy nie jest pokazywany, z własnym folderem
+  danych WebView2, więc test nigdy nie zabiera fokusu programowi, w którym
+  pracujesz (ukryte okno nie wystarczało: WebView przy starcie przenosił
+  fokus).
 
 ### Usunięte
 - Przykłady, dane testowe i test porównawczy pochodzące z prywatnego

@@ -2354,6 +2354,7 @@ dependencies = [
  "ssh2-config",
  "tao",
  "tokio",
+ "windows-sys 0.61.2",
  "wry",
  "zip",
 ]

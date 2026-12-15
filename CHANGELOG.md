@@ -47,6 +47,11 @@ diagrams follow Word's light and dark mode.
   file accepts English keys and the name `itamd-vocabulary.json`.
 - **Documentation** — README, changelog and handbook in English first, with
   Polish versions alongside.
+- **mdread** — on Windows the smoke-test modes (`MDREAD_SMOKE…`) run on a
+  separate desktop that is never shown, with their own WebView2 data folder,
+  so a test run never takes the focus from the program you are working in
+  (a hidden window was not enough: the WebView moved the focus when it
+  started).
 
 ### Removed
 - Examples, test data and the comparison test that came from a private
