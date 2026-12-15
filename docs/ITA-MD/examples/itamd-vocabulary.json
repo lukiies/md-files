@@ -1,0 +1,33 @@
+{
+  "standard": "ITA-MD 1.2",
+  "name": "service catalogue (example)",
+  "description": "Facts of the worked example in the ITA-MD handbook.",
+  "facts": {
+    "plan": {
+      "type": "level",
+      "label": "plan",
+      "description": "Service plan: Basic, Standard or Premium (levels in itamd.json)"
+    },
+    "express": {
+      "type": "boolean",
+      "label": "express delivery",
+      "description": "Same-day dispatch of orders placed before noon"
+    },
+    "gift_wrap": {
+      "type": "boolean",
+      "label": "gift wrapping",
+      "description": "Extra 3.1"
+    },
+    "insurance": {
+      "type": "boolean",
+      "label": "parcel insurance",
+      "description": "Extra 3.2"
+    },
+    "delivery": {
+      "type": "enum",
+      "values": ["Courier", "Pickup"],
+      "label": "delivery method",
+      "description": "Courier or Pickup; empty when the customer chooses with each order"
+    }
+  }
+}
