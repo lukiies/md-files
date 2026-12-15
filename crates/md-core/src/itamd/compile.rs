@@ -11,7 +11,7 @@
 //! evaluation stops it, and nothing is produced.
 
 use super::analyze::{self, heading, head_line, item, level_in, split_cells, BlockNode, BlockRole, Node, TokenRole};
-use super::anchor::anchor_at;
+use super::anchor::strip_anchors;
 use super::diag::Diagnostic;
 use super::expr::{Facts, Value};
 use super::lex::{self, Directive, Keyword, LineKind, Stub, Token};
@@ -293,7 +293,9 @@ impl Evaluator<'_> {
             Some(Stub::Title) => 2,
             _ => return None,
         };
-        let cells = split_cells(&clean);
+        // A stub carries no anchor (see `make_stub`).
+        let cells_text = strip_anchors(&clean);
+        let cells = split_cells(&cells_text);
         let keep = if keep == 2 && cells.len() > 2 { 2 } else { 1 };
         let mut row: Vec<&str> = cells.iter().take(keep).copied().collect();
         row.push(self.settings.stub_cell(d.lang));
@@ -357,36 +359,26 @@ fn join_row(cells: &[&str]) -> String {
     format!("| {} |", cells.join(" | "))
 }
 
-/// `(anchor, rest)`: the unit's anchor `{#id} ` at the start of `text` (an
-/// empty text when there is none) and the text after it.
-fn split_anchor(text: &str) -> (&str, &str) {
-    match anchor_at(text) {
-        Some((range, _)) if range.start == 0 => text.split_at(range.end),
-        _ => ("", text),
-    }
-}
-
 /// The stub of a block that does not apply: `number` keeps the unit's
-/// designation, `title` the designation with the title, `none` nothing. The
-/// unit's anchor stays, so links to it still lead somewhere.
+/// designation, `title` the designation with the title, `none` nothing. A
+/// stub carries no anchor (ITA-MD 1.1): the unit its directive removed is
+/// no link target, so a link to it is printed as its words.
 fn make_stub(scan: &lex::Scan, b: &BlockNode, sentence: &str) -> Vec<String> {
     if b.stub == Stub::None {
         return Vec::new();
     }
-    let head = head_line(scan, &b.branches[0].1);
+    let head = strip_anchors(&head_line(scan, &b.branches[0].1));
     if let Some((level, text)) = heading(&head) {
         let hashes = "#".repeat(level);
-        let (anchor, text) = split_anchor(text);
         let title = match (b.stub, heading_designation(text)) {
-            (Stub::Number, Some(des)) => format!("{hashes} {anchor}{des}"),
+            (Stub::Number, Some(des)) => format!("{hashes} {des}"),
             _ => head.clone(),
         };
         return vec![title, String::new(), sentence.to_string()];
     }
     if let Some((indent, des, rest)) = item(&head) {
-        let (anchor, rest) = split_anchor(rest);
         let lead = if b.stub == Stub::Title { bold_lead(rest).map(|l| format!("{l} ")).unwrap_or_default() } else { String::new() };
-        return vec![format!("{indent}{des} {anchor}{lead}{sentence}")];
+        return vec![format!("{indent}{des} {lead}{sentence}")];
     }
     // No designation (IMD-602 stops this in a checked source).
     vec![format!("{}{sentence}", " ".repeat(b.indent))]
@@ -661,13 +653,19 @@ mod tests {
     }
 
     #[test]
-    fn test_anchors_stay_and_survive_stubs() {
+    fn test_anchors_stay_but_stubs_carry_none() {
         let f = r#"{"express": false}"#;
         let item = "> 🔀 ⟦IF express · stub: title⟧\n\n4. {#express} **Express delivery.** Next day.\n> 🔀 ⟦END⟧\n\n\nSee [express delivery](#express).\n";
-        assert_eq!(run(item, f), "4. {#express} **Express delivery.** Not applicable.\n\nSee [express delivery](#express).\n");
+        // The stub loses the anchor; the link stays in the text (the
+        // renderer prints a link without its anchor as its words).
+        assert_eq!(run(item, f), "4. **Express delivery.** Not applicable.\n\nSee [express delivery](#express).\n");
         assert_eq!(run(item, r#"{"express": true}"#), "4. {#express} **Express delivery.** Next day.\n\nSee [express delivery](#express).\n");
         let head = "> 🔀 ⟦IF express⟧\n\n## {#express} S3. Express\n\nText.\n> 🔀 ⟦END⟧\n";
-        assert_eq!(run(head, f), "## {#express} S3.\n\nNot applicable.\n");
+        assert_eq!(run(head, f), "## S3.\n\nNot applicable.\n");
+        let titled = "> 🔀 ⟦IF express · stub: title⟧\n\n## {#express} S3. Express\n\nText.\n> 🔀 ⟦END⟧\n";
+        assert_eq!(run(titled, f), "## S3. Express\n\nNot applicable.\n");
+        let row = "| Item | Price | Note |\n|---|---|---|\n| ⟦ROW express · stub: title⟧{#row-express} Express | 5 | x |\n";
+        assert_eq!(run(row, f), "| Item | Price | Note |\n|---|---|---|\n| Express | 5 | not applicable |\n");
         assert_eq!(fail("{#a} x\n\n{#a} y\n", "{}"), ["IMD-801"]);
     }
 

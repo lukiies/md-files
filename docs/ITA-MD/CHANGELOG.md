@@ -48,12 +48,14 @@ under the current version.
 ## [1.1] - 2026-11-29
 
 ### Added
-- Unit anchors `{#id}` at the start of a block's text and internal links
-  `[text](#id)`. The compiler leaves both unchanged; viewers turn anchors into
-  element ids, and a link to a missing anchor is printed as plain text.
-- Plain text (`plain`): the text without anchors and with links replaced by
-  their text, for comparing content.
-- New code IMD-801 (repeated anchor).
+- Unit anchors `{#id}` at the start of a block's text, internal links
+  `[text](#id)` and external links `[text](https://…)`. The compiler leaves
+  them unchanged, except that a stub carries no anchor; viewers turn anchors
+  into element ids, and a link to a missing anchor is printed as plain text.
+- Plain text (`plain`): the text without anchors and with ITA-MD links
+  (`#id`, `https://…`) replaced by their text, for comparing content.
+- New code IMD-801 (repeated anchor; mutually exclusive branches of one block
+  may share an anchor).
 
 ## [1.0] - 2026-10-12
 

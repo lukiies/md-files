@@ -30,8 +30,13 @@ i ciemnego trybu.
   poziomów) i IMD-507 (nieprawidłowy plik ustawień).
 - **ITA-MD 1.1** — kotwice `{#id}` na początku bloku i odnośniki wewnętrzne
   `[tekst](#id)`: HTML dostaje atrybuty `id`, odnośnik do nieistniejącej
-  kotwicy jest drukowany jako tekst, Word dostaje tekst bez kotwic. Nowy kod
-  IMD-801 (powtórzona kotwica).
+  kotwicy jest drukowany jako tekst, Word dostaje tekst bez kotwic. Zaślepka
+  nie ma kotwicy. Nowy kod IMD-801 (powtórzona kotwica; wzajemnie wyłączne
+  gałęzie jednego bloku mogą mieć tę samą kotwicę). `md_core::itamd::plain`
+  daje tekst bez kotwic i odnośników ITA-MD (`#id`, `https://…`) do
+  porównywania treści.
+- **Testy** — regresja ITA-MD 1.0: dokument 1.0 daje w każdej konfiguracji
+  dokładnie tę stronę, którą dawał md2html 0.6.0.
 - **docs/ITA-MD** — pełny podręcznik po angielsku (`handbook-ITA-MD.md`) obok
   polskiego, z neutralnym przykładem (`docs/ITA-MD/examples/`: katalog usług
   z planami Basic, Standard i Premium). Przykłady obu podręczników są

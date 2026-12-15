@@ -177,46 +177,110 @@ pub fn without_anchors_and_internal_links(markdown: &str) -> String {
     out
 }
 
-/// The plain text of `text` for comparing texts: every anchor `{#id} `
-/// removed and every link `[words](target)` replaced by its words (images
-/// stay).
-pub fn plain(text: &str) -> String {
+/// `text` with every anchor `{#id} ` (the anchor and the one space after
+/// it) removed, wherever it stands: `\{#id\} ` with `id` as in
+/// [`is_anchor_id`]. A stub (a unit its directive removed) is no link target,
+/// so the compiler builds stubs from this text.
+pub fn strip_anchors(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut rest = text;
-    while let Some(c) = rest.chars().next() {
-        if c == '{' {
-            if let Some((range, _)) = anchor_at(rest).filter(|(r, _)| r.start == 0) {
-                rest = &rest[range.end..];
-                continue;
+    while let Some(at) = rest.find("{#") {
+        out.push_str(&rest[..at]);
+        let tail = &rest[at..];
+        let len = tail[2..]
+            .find('}')
+            .filter(|&close| is_anchor_id(&tail[2..2 + close]) && tail[2 + close + 1..].starts_with(' '))
+            .map(|close| 2 + close + 2);
+        match len {
+            Some(len) => rest = &tail[len..],
+            None => {
+                out.push_str("{#");
+                rest = &tail[2..];
             }
         }
-        if c == '[' && !out.ends_with('!') {
-            if let Some((words, len)) = link_at(rest) {
-                out.push_str(words);
-                rest = &rest[len..];
-                continue;
-            }
-        }
-        out.push(c);
-        rest = &rest[c.len_utf8()..];
     }
+    out.push_str(rest);
     out
 }
 
-/// `[words](target)` at the start of `text`: the words and the length of
-/// the whole link.
-fn link_at(text: &str) -> Option<(&str, usize)> {
-    let close = text.find(']')?;
-    let words = &text[1..close];
-    if words.contains('[') {
+/// The plain text of `text` for comparing texts (`Plain()` of ITA-MD 1.1):
+/// every anchor `{#id} ` removed, then every ITA-MD link replaced by its
+/// words. An ITA-MD link is `[words](#id)` or `[words](https://…)`; its
+/// words hold no brackets (`**` allowed). Any other link stays as written.
+/// The same patterns as the reference implementation of the standard, so
+/// both give the same text byte for byte.
+pub fn plain(text: &str) -> String {
+    let text = strip_anchors(text);
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text.as_str();
+    while let Some(at) = rest.find('[') {
+        out.push_str(&rest[..at]);
+        let tail = &rest[at..];
+        match itamd_link_at(tail) {
+            Some((words, len)) => {
+                out.push_str(words);
+                rest = &tail[len..];
+            }
+            None => {
+                out.push('[');
+                rest = &tail[1..];
+            }
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+/// An ITA-MD link `[words](#id)` or `[words](https://…)` at the start of
+/// `text`: its words and the length of the whole link. Mirrors the pattern
+/// `\[((?:[^\[\]]|\*\*)+?)\]\(((?:#[a-z][a-z0-9-]*)|(?:https://[^\s()]+(?:\([^\s()]*\))?[^\s()]*))\)`.
+fn itamd_link_at(text: &str) -> Option<(&str, usize)> {
+    let body = text.strip_prefix('[')?;
+    let close = body.find(['[', ']'])?;
+    if close == 0 || !body[close..].starts_with(']') {
         return None;
     }
-    let after = text[close + 1..].strip_prefix('(')?;
-    let end = after.find(')')?;
-    if after[..end].contains(char::is_whitespace) && !after[..end].contains('"') {
+    let words = &body[..close];
+    let target = body[close + 1..].strip_prefix('(')?;
+    let target_len = internal_target_len(target).or_else(|| external_target_len(target))?;
+    // "[" + words + "](" + target + ")"
+    Some((words, 1 + close + 2 + target_len + 1))
+}
+
+/// `#[a-z][a-z0-9-]*` followed by `)`: the length of the target.
+fn internal_target_len(t: &str) -> Option<usize> {
+    let b = t.as_bytes();
+    if b.first() != Some(&b'#') || !b.get(1).is_some_and(u8::is_ascii_lowercase) {
         return None;
     }
-    Some((words, close + 2 + end + 1))
+    let len = 2 + b[2..].iter().take_while(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || **c == b'-').count();
+    (b.get(len) == Some(&b')')).then_some(len)
+}
+
+/// `https://[^\s()]+(?:\([^\s()]*\))?[^\s()]*` followed by `)`: the length
+/// of the target.
+fn external_target_len(t: &str) -> Option<usize> {
+    let plain_run = |s: &str| s.find(|c: char| c.is_whitespace() || c == '(' || c == ')').unwrap_or(s.len());
+    let rest = t.strip_prefix("https://")?;
+    let first = plain_run(rest);
+    if first == 0 {
+        return None;
+    }
+    let mut len = "https://".len() + first;
+    // The optional `( … )` group, then a further run.
+    if let Some(group) = t[len..].strip_prefix('(') {
+        let inner = plain_run(group);
+        if group[inner..].starts_with(')') {
+            let after = len + 1 + inner + 1;
+            let run = plain_run(&t[after..]);
+            if t[after + run..].starts_with(')') {
+                return Some(after + run);
+            }
+        }
+        return None;
+    }
+    len += plain_run(&t[len..]);
+    t[len..].starts_with(')').then_some(len)
 }
 
 #[cfg(test)]
@@ -267,5 +331,18 @@ mod tests {
         assert_eq!(plain("{#express} Express, see [delivery](#delivery) or [site](https://x.y)."), "Express, see delivery or site.");
         assert_eq!(plain("![pic](a.png) and [x] alone and {#bad}x"), "![pic](a.png) and [x] alone and {#bad}x");
         assert_eq!(plain("a {#mid} b"), "a b");
+        // Only `#id` and `https://` links are ITA-MD links; others stay.
+        assert_eq!(plain("[file](docs/a.md), [up](#Up), [web](http://x.y)"), "[file](docs/a.md), [up](#Up), [web](http://x.y)");
+        assert_eq!(plain("[**the** rule](#s-2) and [law](https://x.y/a(1)b)."), "**the** rule and law.");
+        // Words hold no brackets; a target holds no spaces.
+        assert_eq!(plain("[nested [x]](#y) [two](https://x.y/a b)"), "[nested [x]](#y) [two](https://x.y/a b)");
+        assert_eq!(plain("[a](https://x.y/a(1) [b](#b)"), "[a](https://x.y/a(1) b");
+    }
+
+    #[test]
+    fn test_strip_anchors_anywhere() {
+        assert_eq!(strip_anchors("## {#intro} Intro {#x} y"), "## Intro y");
+        assert_eq!(strip_anchors("{#Bad} x {#a}y {#"), "{#Bad} x {#a}y {#");
+        assert_eq!(strip_anchors("| ⟦ROW a⟧{#row-a} cell |"), "| ⟦ROW a⟧cell |");
     }
 }

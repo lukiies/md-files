@@ -2294,7 +2294,7 @@ dependencies = [
 
 [[package]]
 name = "md-core"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "md2star-rs",
  "pulldown-cmark 0.12.2",
@@ -2303,14 +2303,14 @@ dependencies = [
 
 [[package]]
 name = "md2docx"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "md-core",
 ]
 
 [[package]]
 name = "md2html"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "md-core",
 ]
@@ -2339,7 +2339,7 @@ checksum = "7ebb8d8732c6a6df3d8f032a82911cfc747e00efb95cc46e8d0acd5b5b88570c"
 
 [[package]]
 name = "mdread"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "arboard",
  "dark-light",

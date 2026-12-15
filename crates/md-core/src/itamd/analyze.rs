@@ -300,22 +300,25 @@ pub(crate) fn analyze(scan: &Scan, vocab: Option<&Vocabulary>, settings: Option<
     check_units(scan, &root, &mut diags);
 
     // ---- anchors -----------------------------------------------------------
-    let mut first: Vec<(String, usize)> = Vec::new();
+    // An anchor may repeat only in mutually exclusive branches of one block
+    // (IF … ELSE): a deliverable keeps one of them.
+    let mut paths = std::collections::HashMap::new();
+    branch_paths(&root, &mut Vec::new(), &mut paths);
+    let path_of = |line: usize| paths.get(&(line - 1)).map(Vec::as_slice).unwrap_or_default();
+    let mut seen: Vec<(String, usize)> = Vec::new();
     for (id, line) in anchor::anchors_with_lines(scan.text) {
-        match first.iter().find(|(seen, _)| *seen == id) {
-            Some((_, at)) => {
-                let at = *at;
-                diags.push(Diagnostic::new(
-                    "IMD-801",
-                    line,
-                    t!(
-                        "kotwica „{{#{id}}}” powtórzona; pierwsza stoi w linii {at}",
-                        "anchor “{{#{id}}}” is repeated; the first one is on line {at}"
-                    ),
-                ));
-            }
-            None => first.push((id, line)),
+        let clash = seen.iter().find(|(other, at)| *other == id && !exclusive(path_of(*at), path_of(line))).map(|(_, at)| *at);
+        if let Some(at) = clash {
+            diags.push(Diagnostic::new(
+                "IMD-801",
+                line,
+                t!(
+                    "kotwica „{{#{id}}}” powtórzona; pierwsza stoi w linii {at}",
+                    "anchor “{{#{id}}}” is repeated; the first one is on line {at}"
+                ),
+            ));
         }
+        seen.push((id, line));
     }
 
     // ---- leftovers of the provisional HTML markers ------------------------
@@ -337,6 +340,41 @@ pub(crate) fn analyze(scan: &Scan, vocab: Option<&Vocabulary>, settings: Option<
     }
 
     Analysis { block_roles, token_roles, tree: root, stats, diagnostics: diags }
+}
+
+/// For every source line (by index) in `nodes`: the branches it stands in,
+/// from the outermost block in, as `(block's IF line, branch number)`; the
+/// ELSE branch numbers after the IF and ELSE IF branches.
+fn branch_paths(nodes: &[Node], path: &mut Vec<(usize, usize)>, out: &mut std::collections::HashMap<usize, Vec<(usize, usize)>>) {
+    for node in nodes {
+        match node {
+            Node::Line(i) => {
+                out.insert(*i, path.clone());
+            }
+            Node::Block(b) => {
+                let branches = b.branches.iter().map(|(_, n)| n).chain(b.otherwise.as_ref().map(|(_, n)| n));
+                for (k, children) in branches.enumerate() {
+                    path.push((b.open, k));
+                    branch_paths(children, path, out);
+                    path.pop();
+                }
+            }
+        }
+    }
+}
+
+/// True if two lines with these branch paths never both reach a
+/// deliverable: they stand in different branches of one block.
+fn exclusive(a: &[(usize, usize)], b: &[(usize, usize)]) -> bool {
+    for (x, y) in a.iter().zip(b) {
+        if x.0 != y.0 {
+            return false;
+        }
+        if x.1 != y.1 {
+            return true;
+        }
+    }
+    false
 }
 
 fn push_node(root: &mut Vec<Node>, stack: &mut [(usize, BlockNode)], node: Node) {
@@ -931,6 +969,16 @@ mod tests {
         assert_eq!(codes("## {#intro} Intro\n\n1. {#intro} Again.\n"), ["IMD-801"]);
         // In code an anchor is only text.
         assert!(codes("{#a} x\n\n```\n{#a} y\n```\n").is_empty());
+        // Mutually exclusive branches of one block may share an anchor …
+        let branches = "> 🔀 ⟦IF express⟧\n\n4. {#delivery} Next day.\n> 🔀 ⟦ELSE IF pickup⟧\n\n4. {#delivery} At the shop.\n> 🔀 ⟦ELSE⟧\n\n4. {#delivery} In five days.\n> 🔀 ⟦END⟧\n";
+        assert!(codes(branches).is_empty(), "{:?}", codes(branches));
+        // … also when the anchors stand in blocks nested in those branches …
+        let nested = "> 🔀 ⟦IF express⟧\n\n> 🔀 ⟦IF weekend⟧\n\n4. {#delivery} Saturday.\n> 🔀 ⟦END⟧\n\n> 🔀 ⟦ELSE⟧\n\n4. {#delivery} Monday.\n> 🔀 ⟦END⟧\n";
+        assert!(codes(nested).is_empty(), "{:?}", codes(nested));
+        // … but not outside the block, nor in two separate blocks.
+        assert_eq!(codes(&format!("{branches}\n{{#delivery}} Again.\n")), ["IMD-801"]);
+        let separate = "> 🔀 ⟦IF express⟧\n\n4. {#delivery} Next day.\n> 🔀 ⟦END⟧\n\n> 🔀 ⟦IF pickup⟧\n\n4. {#delivery} Later.\n> 🔀 ⟦END⟧\n";
+        assert_eq!(codes(separate), ["IMD-801"]);
         with_lang(Lang::Pl, || {
             let s = scan("{#a} x\n\n{#a} y\n");
             assert_eq!(analyze(&s, None, None).diagnostics[0].message, "kotwica „{#a}” powtórzona; pierwsza stoi w linii 1");

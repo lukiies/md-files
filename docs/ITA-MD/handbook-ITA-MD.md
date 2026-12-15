@@ -172,7 +172,7 @@ A compiler:
 - MUST be deterministic;
 - MUST report problems with the codes of the catalogue (chapter 16) and the source line number;
 - MUST check the fact set against your project's vocabulary when the vocabulary is available;
-- MUST leave anchors and links unchanged (chapter 12);
+- MUST leave anchors and links unchanged, except that a stub carries no anchor (chapter 12);
 - MAY do project-specific processing before and after compilation (for example cutting out a part of the document), as long as it does not change the meaning of the directives.
 
 ---
@@ -576,7 +576,7 @@ The expression words (`and`, `or`, `not`, `in`, `True`, `False`) are written exa
 | `TABLE` stands on a block line and a table with level values in its header follows (after blank lines); the levels are defined in the settings | IMD-303, IMD-304, IMD-307, IMD-308 |
 | Every fact belongs to your project's fact vocabulary | IMD-402 |
 | Order comparisons only between level values | IMD-403 |
-| An anchor appears only once in the source | IMD-801 |
+| An anchor appears only once in the source, except in mutually exclusive branches of one block | IMD-801 |
 | A block with stub `number` or `title` starts with a designated unit and covers one unit | IMD-601, IMD-602 |
 
 ---
@@ -1321,19 +1321,21 @@ The directive `TABLE · columns: level` reads the configuration's level from the
 An **anchor** gives a unit (a heading, a list item, a paragraph, a table row) a stable identifier that links can point to. Form: `{#id}` **at the start of the block's text**, after the block markers (`##` of a heading, `1.` of a list item, the start of a paragraph, the start of a row's first cell, also after a row directive), with **one space** after `}`.
 
 - `id`: lowercase Latin letters and digits, parts separated by a single `-`, starting with a letter: `returns`, `free-return`, `item-3a`.
-- An anchor appears only once in the source (IMD-801). This holds also for alternative branches of one block: two branches cannot give their units the same anchor (example in 12.3).
+- An anchor appears only once in the source (IMD-801). The one exception: **mutually exclusive branches of one block** (`IF … ELSE IF … ELSE`, also blocks nested in them) may give their units the same anchor, because a deliverable keeps only one of the branches; so links to the unit work in every configuration (example in 12.3). Two separate blocks are not exclusive, even when their conditions never hold together.
+- You put an anchor only on a unit that at least one link points to (an authoring rule; tools do not check it, because the link may stand in another part of a composed document).
+- The identifier scheme is your project's convention, not part of the standard. Example: a part prefix and the unit's numbers, `terms-5-2` for item 2 of section 5 of the part `terms`; a row of a table by its position, `prices-3a`.
 
 ### 12.2 Internal link
 
-A **link** `[text](#id)` points to an anchor in the same document. A link to a unit that can be stubbed is gated by the same condition as the unit (authoring rule 3).
+A **link** `[text](#id)` points to an anchor in the same document, or in another part of a composed document (your project's tool joins the parts). A link to a unit that can be stubbed is gated by the same condition as the unit (authoring rule 3). An **external link** is `[text](https://…)`, an absolute address of an official source. A link does not stand inside a directive expression `⟦…⟧`; it may stand in conditional text.
 
 ### 12.3 Compilation and display
 
 - The compiler leaves anchors and links **unchanged**; the deliverable has them in the same place.
-- **A stub keeps the unit's anchor**: with `stub: number` or `stub: title` the stub line keeps `{#id}` after the heading marks or the item number, so links to the unit still lead somewhere. With `stub: none` the unit and its anchor disappear.
-- The viewer and the HTML export (mdread, md2html) remove `{#id} ` from the text and give the element `id="id"`. In an ITA-MD source (a document with at least one anchor or directive), a link `[text](#id)` to an anchor that is not in the document (for example one in a unit removed with `stub: none`) is printed as plain text, without a link; links to `#` alone and to ids written in HTML stay links. Other documents keep their `#section` links unchanged, so an ordinary table of contents stays clickable.
-- The Word export removes anchors; internal links become plain text, external links stay.
-- **Plain text** (`plain`): the text after removing `{#id} ` and replacing every `[text](target)` with `text`. Tools compare content in this form, so adding an anchor or a link is not a change of content (`md_core::itamd::plain`).
+- **A stub carries no anchor**: with `stub: number` or `stub: title` the stub line keeps the designation (and the title) without `{#id}`, because a unit its directive removed is no link target. A link to that unit is then printed as plain text (next point). With `stub: none` the unit and its anchor disappear.
+- The viewer and the HTML export (mdread, md2html) remove `{#id} ` from the text and give the element (the heading, the paragraph, the list item, the table row) `id="id"`. In an ITA-MD source (a document with at least one anchor or directive), a link `[text](#id)` to an anchor that is not in the document (a stubbed unit, a unit removed with `stub: none`, a unit in another part) is printed as plain text, without a link and without an error: a tool that sees one file cannot tell a link into another part from a dead link; a dead link (a target missing from the whole composed document) is checked by your project's tool that joins the parts. Links to `#` alone and to ids written in HTML stay links. Other documents keep their `#section` links unchanged, so an ordinary table of contents stays clickable.
+- The Word export removes anchors; internal links become plain text, external links stay (clickable internal links and Word bookmarks: a later version of md-files).
+- **Plain text** (`plain`): first every anchor `{#id} ` is removed, then every ITA-MD link is replaced by its text. An ITA-MD link has the target `#id` or `https://…` and a text without square brackets (it may hold `**…**`); any other link (for example to a file) stays as written. Tools compare content in this form, so adding an anchor or a link is not a change of content (`md_core::itamd::plain`; the patterns are those of the reference implementation, so both give the same text byte for byte).
 
 ```markdown itamd id=anchors expect=ok
 ## {#returns} 5. Returns
@@ -1367,7 +1369,7 @@ The return period starts on the day of delivery ([item 1](#return-period)).
 The return period starts on the day of delivery ([item 1](#return-period)); the return is free of charge ([item 2](#free-return)).
 ```
 
-A stub keeps the anchor, so the link below still has a target:
+A stub carries no anchor. The deliverable keeps the link in its text, and a viewer prints it as plain text, because its target is gone:
 
 ```markdown itamd id=anchor-stub expect=ok
 > 🔀 ⟦IF express · stub: title⟧
@@ -1380,7 +1382,7 @@ See [express delivery](#express).
 ```
 
 ```markdown itamd-output source=anchor-stub facts=f-standard
-4. {#express} **Express delivery.** Not applicable.
+4. **Express delivery.** Not applicable.
 
 See [express delivery](#express).
 ```
@@ -1393,13 +1395,36 @@ A repeated anchor:
 ## {#returns} 6. Complaints
 ```
 
-The same anchor in alternative branches is also a repetition:
+Alternative branches of one block may share an anchor: the deliverable keeps one of them, so the link works in every configuration:
 
-```markdown itamd id=anchor-branches expect=IMD-801
+```markdown itamd id=anchor-branches expect=ok
 > 🔀 ⟦IF express⟧
 
 4. {#delivery} **Express delivery.** Same day.
 > 🔀 ⟦ELSE⟧
+
+4. {#delivery} **Delivery.** Within five business days.
+> 🔀 ⟦END⟧
+
+
+See [delivery](#delivery).
+```
+
+```markdown itamd-output source=anchor-branches facts=f-standard
+4. {#delivery} **Delivery.** Within five business days.
+
+See [delivery](#delivery).
+```
+
+Two separate blocks are not exclusive, even when their conditions never hold together:
+
+```markdown itamd id=anchor-blocks expect=IMD-801
+> 🔀 ⟦IF express⟧
+
+4. {#delivery} **Express delivery.** Same day.
+> 🔀 ⟦END⟧
+
+> 🔀 ⟦IF plan == Basic⟧
 
 4. {#delivery} **Delivery.** Within five business days.
 > 🔀 ⟦END⟧
@@ -2172,7 +2197,7 @@ Other implementations (for example document generators in other projects) confor
 6. **A chain of comparisons** (`Basic < plan < Premium`) is accepted. Standard: IMD-401.
 7. **No space between 🔀 and `⟦`** is accepted as a correct block line. Standard: IMD-004.
 8. **Only one keyword language**, or default stubs in the wrong language. Standard: 4.3, 13.2.
-9. **Anchors changed or removed by the compiler.** Standard: 12.3.
+9. **Anchors changed or removed by the compiler**, or a stub that keeps the unit's anchor. Standard: 12.3.
 
 ---
 

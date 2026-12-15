@@ -172,7 +172,7 @@ Kompilator:
 - MUSI być deterministyczny;
 - MUSI zgłaszać problemy kodami z katalogu (rozdział 16) z numerem linii źródła;
 - MUSI sprawdzić zestaw faktów ze słownikiem projektu, jeżeli słownik jest dostępny;
-- MUSI zostawiać kotwice i odnośniki bez zmian (rozdział 12);
+- MUSI zostawiać kotwice i odnośniki bez zmian, z wyjątkiem zaślepki, która nie ma kotwicy (rozdział 12);
 - MOŻE wykonywać przetwarzanie właściwe projektowi przed kompilacją i po niej (np. wycięcie części dokumentu), o ile nie zmienia ono znaczenia dyrektyw.
 
 ---
@@ -576,7 +576,7 @@ Słowa wyrażenia (`and`, `or`, `not`, `in`, `True`, `False`) pisze się dokład
 | `TABELA` stoi w linii blokowej i po niej (po pustych liniach) zaczyna się tabela z wartościami poziomów w nagłówku; poziomy są zdefiniowane w ustawieniach | IMD-303, IMD-304, IMD-307, IMD-308 |
 | Każdy fakt należy do słownika faktów projektu | IMD-402 |
 | Porównania kolejności tylko między wartościami poziomów | IMD-403 |
-| Ta sama kotwica występuje w źródle tylko raz | IMD-801 |
+| Ta sama kotwica występuje w źródle tylko raz, z wyjątkiem wzajemnie wyłącznych gałęzi jednego bloku | IMD-801 |
 | Blok z zaślepką `numer` albo `tytuł` zaczyna się od jednostki z oznaczeniem i obejmuje jedną jednostkę | IMD-601, IMD-602 |
 
 ---
@@ -1309,19 +1309,21 @@ Dyrektywa `TABELA · kolumny: poziom` czyta poziom konfiguracji z faktu wskazane
 **Kotwica** nadaje jednostce (nagłówkowi, punktowi, akapitowi, wierszowi tabeli) stały identyfikator, do którego mogą prowadzić odnośniki. Zapis: `{#id}` **na początku tekstu bloku**, po znacznikach bloku (`##` nagłówka, `1.` punktu, początek akapitu, początek pierwszej komórki wiersza, także po dyrektywie wiersza), z **jedną spacją** po `}`.
 
 - `id`: małe litery łacińskie i cyfry, części oddzielone pojedynczym `-`, zaczyna się literą: `returns`, `free-return`, `item-3a`.
-- Ta sama kotwica występuje w źródle tylko raz (IMD-801). Dotyczy to także gałęzi alternatywnych jednego bloku: dwie gałęzie nie mogą nadać swoim jednostkom tej samej kotwicy (przykład w 12.3).
+- Ta sama kotwica występuje w źródle tylko raz (IMD-801). Jedyny wyjątek: **wzajemnie wyłączne gałęzie jednego bloku** (`JEŻELI … ALBO JEŻELI … W PRZECIWNYM RAZIE`, także bloki zagnieżdżone w nich) mogą nadać swoim jednostkom tę samą kotwicę, bo egzemplarz zachowuje tylko jedną z gałęzi; dzięki temu odnośniki do jednostki działają w każdej konfiguracji (przykład w 12.3). Dwa osobne bloki nie są wzajemnie wyłączne, nawet gdy ich warunki nigdy nie są prawdziwe jednocześnie.
+- Kotwicę stawiasz tylko przy jednostce, do której prowadzi co najmniej jeden odnośnik (reguła autorska; narzędzia jej nie sprawdzają, bo odnośnik może stać w innej części złożonego dokumentu).
+- Schemat identyfikatorów to konwencja Twojego projektu, nie część standardu. Przykład: prefiks części i numery jednostki, `terms-5-2` dla pkt 2 sekcji 5 części `terms`; wiersz tabeli według pozycji, `prices-3a`.
 
 ### 12.2 Odnośnik wewnętrzny
 
-**Odnośnik** `[tekst](#id)` prowadzi do kotwicy w tym samym dokumencie. Odnośnik do jednostki, która może zostać zaślepiona, bramkuje się tym samym warunkiem co jednostkę (reguła autorska 3).
+**Odnośnik** `[tekst](#id)` prowadzi do kotwicy w tym samym dokumencie albo w innej części złożonego dokumentu (części łączy narzędzie Twojego projektu). Odnośnik do jednostki, która może zostać zaślepiona, bramkuje się tym samym warunkiem co jednostkę (reguła autorska 3). **Odnośnik zewnętrzny** to `[tekst](https://…)`, bezwzględny adres źródła oficjalnego. Odnośnik nie stoi w wyrażeniu dyrektywy `⟦…⟧`; może stać w tekście warunkowym.
 
 ### 12.3 Kompilacja i wyświetlanie
 
 - Kompilator zostawia kotwice i odnośniki **bez zmian**; egzemplarz ma je w tym samym miejscu.
-- **Zaślepka zachowuje kotwicę jednostki**: przy `zaślepka: numer` albo `zaślepka: tytuł` linia zaślepki zachowuje `{#id}` po znakach nagłówka albo numerze punktu, więc odnośniki do jednostki dalej mają cel. Przy `zaślepka: brak` jednostka znika razem z kotwicą.
-- Przeglądarka i eksport HTML (mdread, md2html) usuwają `{#id} ` z tekstu i nadają elementowi `id="id"`. W źródle ITA-MD (dokumencie z co najmniej jedną kotwicą albo dyrektywą) odnośnik `[tekst](#id)` do kotwicy, której nie ma w dokumencie (np. w jednostce usuniętej przez `zaślepka: brak`), jest drukowany jako sam tekst, bez odnośnika; odnośniki do samego `#` i do identyfikatorów zapisanych w HTML zostają odnośnikami. Pozostałe dokumenty zachowują odnośniki `#sekcja` bez zmian, więc zwykły spis treści dalej działa.
-- Eksport do Worda usuwa kotwice; odnośniki wewnętrzne stają się samym tekstem, zewnętrzne zostają.
-- **Tekst bez znaczników** (`plain`): tekst po usunięciu `{#id} ` i zamianie każdego `[tekst](cel)` na `tekst`. Narzędzia porównują treść w tej postaci, więc dodanie kotwicy albo odnośnika nie jest zmianą treści (`md_core::itamd::plain`).
+- **Zaślepka nie ma kotwicy**: przy `zaślepka: numer` albo `zaślepka: tytuł` linia zaślepki zachowuje oznaczenie (i tytuł) bez `{#id}`, bo jednostka usunięta dyrektywą nie jest celem odnośnika. Odnośnik do tej jednostki jest wtedy drukowany jako sam tekst (następny punkt). Przy `zaślepka: brak` jednostka znika razem z kotwicą.
+- Przeglądarka i eksport HTML (mdread, md2html) usuwają `{#id} ` z tekstu i nadają elementowi (nagłówkowi, akapitowi, punktowi listy, wierszowi tabeli) `id="id"`. W źródle ITA-MD (dokumencie z co najmniej jedną kotwicą albo dyrektywą) odnośnik `[tekst](#id)` do kotwicy, której nie ma w dokumencie (jednostka zaślepiona, usunięta przez `zaślepka: brak`, jednostka w innej części), jest drukowany jako sam tekst, bez odnośnika i bez błędu: narzędzie, które widzi jeden plik, nie odróżni odnośnika do innej części od martwego odnośnika; martwy odnośnik (cel, którego nie ma w całym złożonym dokumencie) sprawdza narzędzie Twojego projektu, które łączy części. Odnośniki do samego `#` i do identyfikatorów zapisanych w HTML zostają odnośnikami. Pozostałe dokumenty zachowują odnośniki `#sekcja` bez zmian, więc zwykły spis treści dalej działa.
+- Eksport do Worda usuwa kotwice; odnośniki wewnętrzne stają się samym tekstem, zewnętrzne zostają (klikalne odnośniki wewnętrzne i zakładki Worda: późniejsza wersja md-files).
+- **Tekst bez znaczników** (`plain`): najpierw usunięta każda kotwica `{#id} `, potem każdy odnośnik ITA-MD zamieniony na jego tekst. Odnośnik ITA-MD ma cel `#id` albo `https://…` i tekst bez nawiasów kwadratowych (może zawierać `**…**`); każdy inny odnośnik (np. do pliku) zostaje bez zmian. Narzędzia porównują treść w tej postaci, więc dodanie kotwicy albo odnośnika nie jest zmianą treści (`md_core::itamd::plain`; wzorce są takie jak we wzorcowej implementacji, więc obie dają ten sam tekst bajt w bajt).
 
 ```markdown itamd id=anchors oczekuj=ok
 ## {#returns} 5. Zwroty
@@ -1355,7 +1357,7 @@ Termin zwrotu liczy się od dnia doręczenia ([punkt 1](#return-period)).
 Termin zwrotu liczy się od dnia doręczenia ([punkt 1](#return-period)); zwrot jest bezpłatny ([punkt 2](#free-return)).
 ```
 
-Zaślepka zachowuje kotwicę, więc odnośnik poniżej dalej ma cel:
+Zaślepka nie ma kotwicy. Egzemplarz zachowuje odnośnik w tekście, a przeglądarka drukuje go jako sam tekst, bo jego cel zniknął:
 
 ```markdown itamd id=anchor-stub oczekuj=ok
 > 🔀 ⟦JEŻELI express · zaślepka: tytuł⟧
@@ -1368,7 +1370,7 @@ Zobacz [dostawa ekspresowa](#express).
 ```
 
 ```markdown itamd-egzemplarz zrodlo=anchor-stub fakty=f-standard
-4. {#express} **Dostawa ekspresowa.** Nie dotyczy.
+4. **Dostawa ekspresowa.** Nie dotyczy.
 
 Zobacz [dostawa ekspresowa](#express).
 ```
@@ -1381,13 +1383,36 @@ Powtórzona kotwica:
 ## {#returns} 6. Reklamacje
 ```
 
-Ta sama kotwica w gałęziach alternatywnych to także powtórzenie:
+Gałęzie alternatywne jednego bloku mogą mieć tę samą kotwicę: egzemplarz zachowuje jedną z nich, więc odnośnik działa w każdej konfiguracji:
 
-```markdown itamd id=anchor-branches oczekuj=IMD-801
+```markdown itamd id=anchor-branches oczekuj=ok
 > 🔀 ⟦JEŻELI express⟧
 
 4. {#delivery} **Dostawa ekspresowa.** Tego samego dnia.
 > 🔀 ⟦W PRZECIWNYM RAZIE⟧
+
+4. {#delivery} **Dostawa.** W ciągu pięciu dni roboczych.
+> 🔀 ⟦KONIEC⟧
+
+
+Zobacz [dostawa](#delivery).
+```
+
+```markdown itamd-egzemplarz zrodlo=anchor-branches fakty=f-standard
+4. {#delivery} **Dostawa.** W ciągu pięciu dni roboczych.
+
+Zobacz [dostawa](#delivery).
+```
+
+Dwa osobne bloki nie są wzajemnie wyłączne, nawet gdy ich warunki nigdy nie są prawdziwe jednocześnie:
+
+```markdown itamd id=anchor-blocks oczekuj=IMD-801
+> 🔀 ⟦JEŻELI express⟧
+
+4. {#delivery} **Dostawa ekspresowa.** Tego samego dnia.
+> 🔀 ⟦KONIEC⟧
+
+> 🔀 ⟦JEŻELI plan == Basic⟧
 
 4. {#delivery} **Dostawa.** W ciągu pięciu dni roboczych.
 > 🔀 ⟦KONIEC⟧
@@ -2160,7 +2185,7 @@ Inne implementacje (np. generatory dokumentów w innych projektach) są zgodne, 
 6. **Łańcuch porównań** (`Basic < plan < Premium`) jest przyjmowany. Standard: IMD-401.
 7. **Brak spacji między 🔀 a `⟦`** jest przyjmowany jako poprawna linia blokowa. Standard: IMD-004.
 8. **Tylko jeden język słów kluczowych** albo zaślepki domyślne w złym języku. Standard: 4.3, 13.2.
-9. **Kotwice zmieniane albo usuwane przez kompilator.** Standard: 12.3.
+9. **Kotwice zmieniane albo usuwane przez kompilator** albo zaślepka, która zachowuje kotwicę jednostki. Standard: 12.3.
 
 ---
 

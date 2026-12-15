@@ -46,13 +46,15 @@ znaczenia wpisuje się z datą pod bieżącą wersją.
 ## [1.1] - 2026-11-29
 
 ### Dodano
-- Kotwice jednostek `{#id}` na początku tekstu bloku i odnośniki wewnętrzne
-  `[tekst](#id)`. Kompilator zostawia jedne i drugie bez zmian; przeglądarki
-  zamieniają kotwice na identyfikatory elementów, a odnośnik do brakującej
-  kotwicy drukują jako sam tekst.
-- Tekst bez znaczników (`plain`): tekst bez kotwic, z odnośnikami zamienionymi
-  na ich tekst, do porównywania treści.
-- Nowy kod IMD-801 (powtórzona kotwica).
+- Kotwice jednostek `{#id}` na początku tekstu bloku, odnośniki wewnętrzne
+  `[tekst](#id)` i zewnętrzne `[tekst](https://…)`. Kompilator zostawia je bez
+  zmian, z wyjątkiem zaślepki, która nie ma kotwicy; przeglądarki zamieniają
+  kotwice na identyfikatory elementów, a odnośnik do brakującej kotwicy
+  drukują jako sam tekst.
+- Tekst bez znaczników (`plain`): tekst bez kotwic, z odnośnikami ITA-MD
+  (`#id`, `https://…`) zamienionymi na ich tekst, do porównywania treści.
+- Nowy kod IMD-801 (powtórzona kotwica; wzajemnie wyłączne gałęzie jednego
+  bloku mogą mieć tę samą kotwicę).
 
 ## [1.0] - 2026-10-12
 

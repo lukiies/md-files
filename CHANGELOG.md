@@ -29,8 +29,13 @@ diagrams follow Word's light and dark mode.
   without levels) and IMD-507 (invalid settings file).
 - **ITA-MD 1.1** — anchors `{#id}` at the start of a block and internal links
   `[text](#id)`: the HTML gets `id` attributes, a link to a missing anchor is
-  printed as text, Word gets the text without anchors. New code IMD-801
-  (duplicate anchor).
+  printed as text, Word gets the text without anchors. A stub carries no
+  anchor. New code IMD-801 (duplicate anchor; mutually exclusive branches of
+  one block may share an anchor). `md_core::itamd::plain` gives the text
+  without anchors and ITA-MD links (`#id`, `https://…`) for comparing
+  content.
+- **Tests** — ITA-MD 1.0 regression: a 1.0 document gives in every
+  configuration exactly the page of md2html 0.6.0.
 - **docs/ITA-MD** — the full handbook in English (`handbook-ITA-MD.md`) next
   to the Polish one, with a neutral worked example (`docs/ITA-MD/examples/`:
   a service catalogue with plans Basic, Standard and Premium). The examples of

@@ -358,6 +358,26 @@ fn itamd_profile_compiles_and_dims_stubs() {
     assert!(html.contains("<span class=\"imd-nd\">nie dotyczy"), "{html}");
 }
 
+/// Regression of ITA-MD 1.0: a 1.0 source (Polish keywords, boolean and
+/// enum facts, no levels, no stubs, no anchors or links) gives, in every
+/// configuration, exactly the page md2html 0.6.0 gave. The expected pages in
+/// `tests/itamd-1.0/` were written by md2html 0.6.0.
+#[test]
+fn itamd_1_0_documents_compile_as_in_0_6_0() {
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests").join("itamd-1.0");
+    let read = |name: &str| std::fs::read_to_string(fixtures.join(name)).unwrap().replace("\r\n", "\n");
+    let dir = Scratch::new("itamd_1_0");
+    // Line endings as the source was written, whatever the checkout did.
+    let md = dir.write("sklep.md", read("sklep.md").as_bytes());
+    for i in 1..=3 {
+        let facts = dir.write(&format!("konfiguracja-{i}.json"), read(&format!("konfiguracja-{i}.json")).as_bytes());
+        let out = md2html_pl().arg("--body").arg("--itamd-profile").arg(&facts).arg(&md).output().unwrap();
+        assert!(out.status.success(), "configuration {i}: {}", stderr_str(&out));
+        let expected = read(&format!("konfiguracja-{i}.html"));
+        assert_eq!(stdout_str(&out).replace("\r\n", "\n"), expected, "configuration {i}");
+    }
+}
+
 /// Levels (an order of plans) and stub wordings come from the project's
 /// `itamd.json`; without it an order comparison is an error.
 #[test]
