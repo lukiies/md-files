@@ -24,7 +24,8 @@ note turns into a pandoc table of contents at conversion time.
 
 ITA-MD conditional directives (docs/ITA-MD) are stripped too, with every
 branch kept and a warning: such a file is a source, not a deliverable. Use
---itamd-profile to compile it for one configuration instead.
+--itamd-profile to compile it for one configuration instead. Anchors
+({#id}) are removed and internal links ([words](#id)) become their words.
 
 Usage:
   md2docx [OPTIONS] FILE
@@ -70,7 +71,8 @@ w spis treści pandoc.
 
 Dyrektywy warunkowe ITA-MD (docs/ITA-MD) też są usuwane, z zachowaniem
 wszystkich gałęzi i z ostrzeżeniem: taki plik jest źródłem, nie egzemplarzem.
-Użyj --itamd-profile, aby skompilować go dla jednej konfiguracji.
+Użyj --itamd-profile, aby skompilować go dla jednej konfiguracji. Kotwice
+({#id}) są usuwane, a odnośniki wewnętrzne ([słowa](#id)) stają się słowami.
 
 Użycie:
   md2docx [OPCJE] PLIK
@@ -210,27 +212,15 @@ fn main() -> ExitCode {
         }
     }
 
-    // Source -> deliverable: strip working notes unless asked not to. The
-    // cleaned text goes through a temp file; --resource-path keeps relative
-    // images resolving against the real input's folder.
-    let mut temp_input: Option<PathBuf> = None;
-    let pandoc_input = if keep_notes {
-        let verbatim = compiled.as_deref().unwrap_or(&text);
+    // Source -> deliverable: strip working notes unless asked not to.
+    let deliverable = if keep_notes {
+        let verbatim = compiled.unwrap_or(text);
         if final_stage {
-            if let Some(code) = refuse_final(verbatim) {
+            if let Some(code) = refuse_final(&verbatim) {
                 return code;
             }
         }
-        match &compiled {
-            Some(c) => match write_temp(c) {
-                Ok(temp) => {
-                    temp_input = Some(temp.clone());
-                    temp
-                }
-                Err(code) => return code,
-            },
-            None => input.clone(),
-        }
+        verbatim
     } else {
         let stripped = md_core::strip_source_notes(compiled.as_deref().unwrap_or(&text));
         if final_stage {
@@ -254,19 +244,20 @@ fn main() -> ExitCode {
                 )
             );
         }
-        match write_temp(&stripped.text) {
-            Ok(temp) => {
-                temp_input = Some(temp.clone());
-                temp
-            }
-            Err(code) => return code,
-        }
+        stripped.text
+    };
+
+    // Word has no ITA-MD anchors: they go, and internal links become their
+    // words (external links stay links) - the same as the built-in Word
+    // export. The text goes through a temp file; --resource-path keeps
+    // relative images resolving against the real input's folder.
+    let temp_input = match write_temp(&itamd::without_anchors_and_internal_links(&deliverable)) {
+        Ok(temp) => temp,
+        Err(code) => return code,
     };
 
     let Some(pandoc) = pandoc_override.or_else(find_pandoc) else {
-        if let Some(temp) = &temp_input {
-            let _ = std::fs::remove_file(temp);
-        }
+        let _ = std::fs::remove_file(&temp_input);
         eprintln!("{}", pick("md2docx: nie znaleziono programu pandoc.", "md2docx: pandoc not found."));
         eprintln!();
         eprintln!("{}", pick("Zainstaluj go i spróbuj ponownie:", "Install it and retry:"));
@@ -291,7 +282,7 @@ fn main() -> ExitCode {
     };
 
     let mut cmd = Command::new(&pandoc);
-    cmd.arg(&pandoc_input)
+    cmd.arg(&temp_input)
         .arg("-o")
         .arg(&output)
         .args(["--from", "markdown", "--to", "docx"])
@@ -305,9 +296,7 @@ fn main() -> ExitCode {
     }
 
     let result = cmd.status();
-    if let Some(temp) = &temp_input {
-        let _ = std::fs::remove_file(temp);
-    }
+    let _ = std::fs::remove_file(&temp_input);
 
     match result {
         Ok(status) if status.success() => {
