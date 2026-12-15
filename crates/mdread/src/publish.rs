@@ -372,7 +372,9 @@ mod tests {
 
     #[test]
     fn test_names_and_addresses() {
-        assert_eq!(suggested_name(Path::new("C:\\d\\Mapa NP i DP.md")), "Mapa-NP-i-DP.html");
+        // A path built for the running system (a backslash is a plain
+        // character of a file name on Linux and macOS).
+        assert_eq!(suggested_name(&Path::new("docs").join("Mapa NP i DP.md")), "Mapa-NP-i-DP.html");
         assert_eq!(checked_name(" raport ").unwrap(), "raport.html");
         assert_eq!(checked_name("raport.HTML").unwrap(), "raport.HTML");
         assert!(checked_name("").is_err());
