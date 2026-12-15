@@ -39,9 +39,6 @@ use wry::WebViewBuilder;
 #[cfg(windows)]
 use wry::WebViewBuilderExtWindows;
 
-#[cfg(windows)]
-mod hidden_desktop;
-
 use md_core::i18n::pick;
 use md_core::itamd;
 use md_core::{percent_decode, percent_encode, t};
@@ -345,9 +342,7 @@ fn main() {
     // MDREAD_SMOKE=1: exit 0 as soon as the first page reports DOMContentLoaded
     // through IPC (proof the protocol handler served it and the WebView
     // rendered), or 3 on timeout. Lets tests and scripts verify the full
-    // window → protocol → render pipeline; the window is never shown. With
-    // MDREAD_SMOKE_FIND=<text> the report also says whether <text> is on
-    // the page (found=1 or found=0).
+    // window → protocol → render pipeline; the window is never shown.
     //
     // MDREAD_SMOKE_EXPORT=<dir>: after the page loads, press Ctrl+S / Ctrl+H /
     // Ctrl+W and click the three tray buttons through the page itself; every
@@ -364,14 +359,6 @@ fn main() {
         || smoke_export.is_some()
         || smoke_diagrams.is_some()
         || std::env::var_os("MDREAD_SMOKE_PUBLISH").is_some();
-    // A smoke run never touches the user's desktop: the work happens in a
-    // copy on a hidden desktop of its own (hidden_desktop.rs).
-    #[cfg(windows)]
-    if smoke_test {
-        if let Some(code) = hidden_desktop::run_smoke_on_hidden_desktop() {
-            std::process::exit(code);
-        }
-    }
     if smoke_test {
         // 60 s: the first start of WebView2 on a fresh machine (a CI runner,
         // a new install folder) can take well over 20 s.
@@ -479,8 +466,6 @@ fn main() {
         .with_url(page_url(&initial, None))
         .with_custom_protocol("mdfiles".to_string(), protocol)
         .with_initialization_script(&init_script)
-        // A smoke run's WebView never asks for the keyboard focus.
-        .with_focused(!smoke_test)
         .with_ipc_handler(ipc);
 
     // On Windows, wry maps custom protocols to `<http|https>://mdfiles.localhost`
@@ -1030,7 +1015,7 @@ fn render_page(doc: &Path, dark_mode: bool, itamd_view: &ItamdView) -> std::io::
         .unwrap_or_else(|| "Markdown".to_string());
 
     // A compiled preview reads its "not applicable" stubs as secondary text.
-    let body = if compiled { itamd::dim_stubs(&rendered.body, itamd::settings_for(&base_dir).0.as_ref()) } else { rendered.body };
+    let body = if compiled { itamd::dim_stubs(&rendered.body) } else { rendered.body };
 
     Ok(md_core::wrap_html(
         &body,
@@ -1051,18 +1036,11 @@ fn render_page(doc: &Path, dark_mode: bool, itamd_view: &ItamdView) -> std::io::
 /// annotated source. Returns the Markdown to render and whether it is a
 /// compiled text.
 fn itamd_view_of(source: &str, base_dir: &Path, profile: Option<&Path>) -> (String, bool) {
-    let (vocabulary, mut vocabulary_problems) = itamd::vocabulary_for(base_dir);
-    let (settings, settings_problems) = itamd::settings_for(base_dir);
-    vocabulary_problems.extend(settings_problems);
+    let (vocabulary, vocabulary_problems) = itamd::vocabulary_for(base_dir);
     let Some(facts_path) = profile else {
         let annotated = itamd::annotate(
             source,
-            &itamd::AnnotateOptions {
-                vocabulary: vocabulary.as_ref(),
-                settings: settings.as_ref(),
-                extra: vocabulary_problems,
-                bare: false,
-            },
+            &itamd::AnnotateOptions { vocabulary: vocabulary.as_ref(), extra: vocabulary_problems, bare: false },
         );
         return (annotated.markdown, false);
     };
@@ -1076,12 +1054,7 @@ fn itamd_view_of(source: &str, base_dir: &Path, profile: Option<&Path>) -> (Stri
             let errors = problems.iter().filter(|d| d.is_error()).count();
             let annotated = itamd::annotate(
                 source,
-                &itamd::AnnotateOptions {
-                    vocabulary: vocabulary.as_ref(),
-                    settings: settings.as_ref(),
-                    extra: Vec::new(),
-                    bare: true,
-                },
+                &itamd::AnnotateOptions { vocabulary: vocabulary.as_ref(), extra: Vec::new(), bare: true },
             );
             let page = format!(
                 "{}\n\n{}\n\n{}",
@@ -1226,7 +1199,7 @@ fn prepared(doc: &Path, facts: Option<&Path>) -> Result<(md_core::export::Delive
     })?;
     let mut notes = Vec::new();
     if deliverable.uncompiled_directives > 0 {
-        notes.push(itamd::warning_uncompiled().to_string());
+        notes.push(itamd::WARNING_UNCOMPILED.to_string());
     }
     Ok((deliverable, base_dir, notes))
 }
@@ -1552,8 +1525,6 @@ fn glue_script(dark_mode: bool) -> String {
         .replace("__PROTO_BASE__", proto_base())
         .replace("__DARK__", if dark_mode { "true" } else { "false" })
         .replace("__TEXTS__", &texts::page_texts_json())
-        // The smoke test's text to look for on the page (MDREAD_SMOKE_FIND).
-        .replace("__SMOKE_FIND__", &js_string(&std::env::var("MDREAD_SMOKE_FIND").unwrap_or_default()))
 }
 
 // Runs before the page's own scripts on every navigation. Handles: scroll
@@ -1926,22 +1897,10 @@ const GLUE_JS: &str = r##"
       if (y && !location.hash) window.scrollTo(0, parseInt(y, 10));
     } catch (e) {}
     // The load report names what the WebView actually rendered of ITA-MD
-    // (chips of an annotated source, dimmed stubs of a compiled preview),
-    // its internal links (each target as id:TAG, or "missing"), anchors
-    // left as text, and, for the smoke test, whether a text is on the page.
+    // (chips of an annotated source, dimmed stubs of a compiled preview).
     var chips = document.querySelectorAll('.imd-chip').length;
     var stubs = document.querySelectorAll('.imd-nd').length;
-    var targets = Array.prototype.map.call(document.querySelectorAll('a[href^="#"]'), function(a){
-      var id = decodeURIComponent(a.getAttribute('href').slice(1));
-      var t = id ? document.getElementById(id) : null;
-      return t ? id + ':' + t.tagName : 'missing';
-    }).join('|');
-    var text = document.body ? document.body.innerText : '';
-    var report = 'itamd-chips=' + chips + ',itamd-stubs=' + stubs + ',internal-links=' + targets +
-      ',raw-anchors=' + (text.match(/\{#/g) || []).length;
-    var FIND = __SMOKE_FIND__;
-    if (FIND) report += ',found=' + (text.indexOf(FIND) >= 0 ? 1 : 0);
-    try { window.ipc.postMessage('loaded:' + report); } catch (e) {}
+    try { window.ipc.postMessage('loaded:itamd-chips=' + chips + ',itamd-stubs=' + stubs); } catch (e) {}
   });
   document.addEventListener('click', function(e){
     var link = e.target && e.target.closest ? e.target.closest('a') : null;
@@ -2328,7 +2287,7 @@ mod tests {
         with_lang(Lang::Pl, || {
             // Without a profile: every branch kept, the user is warned.
             let msg = export(ExportKind::Html, &doc, None, &dir.join("a.html")).unwrap();
-            assert!(msg.contains(itamd::warning_uncompiled()), "{msg}");
+            assert!(msg.contains(itamd::WARNING_UNCOMPILED), "{msg}");
             // With the active profile: compiled for it.
             std::fs::write(dir.join("f.json"), r#"{"express": false}"#).unwrap();
             let msg = export(ExportKind::Html, &doc, Some(&dir.join("f.json")), &dir.join("b.html")).unwrap();
@@ -2377,7 +2336,7 @@ mod tests {
     #[test]
     fn test_glue_js_placeholders_are_all_replaced() {
         let script = with_lang(Lang::En, || glue_script(false));
-        for placeholder in ["__PROTO_BASE__", "__DARK__", "__TEXTS__", "__SMOKE_FIND__"] {
+        for placeholder in ["__PROTO_BASE__", "__DARK__", "__TEXTS__"] {
             assert!(!script.contains(placeholder), "{placeholder} replaced");
         }
         assert!(script.contains("var DARK = false;"));

@@ -9,9 +9,10 @@
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
-use md_core::itamd;
+use md_core::i18n::pick;
+use md_core::{itamd, t};
 
-const USAGE: &str = "\
+const USAGE_EN: &str = "\
 md2docx - convert Markdown to a Word document (via pandoc)
 
 The .md file is treated as the editable SOURCE and the .docx as the compiled
@@ -21,7 +22,7 @@ marker, e.g. \"> \u{1f7e2} **[DRAFTED]** ...\"), HTML comments and legacy
 never reach the document. A \"> \u{1f9ed} **[TABLE OF CONTENTS]**\" marker
 note turns into a pandoc table of contents at conversion time.
 
-ITA-MD 1.0 conditional directives (docs/ITA-MD) are stripped too, with every
+ITA-MD conditional directives (docs/ITA-MD) are stripped too, with every
 branch kept and a warning: such a file is a source, not a deliverable. Use
 --itamd-profile to compile it for one configuration instead.
 
@@ -52,6 +53,55 @@ Examples:
   md2docx report.md
   md2docx report.md -o \"Final Report.docx\" --reference-doc styles.docx
   md2docx \"report (editable source).md\" -o \"report (final).docx\" --final
+
+Messages follow the system language (Polish or English); set MDFILES_LANG=pl
+or MDFILES_LANG=en to choose.
+";
+
+const USAGE_PL: &str = "\
+md2docx - zamiana Markdown na dokument Word (przez pandoc)
+
+Plik .md jest edytowalnym ŹRÓDŁEM, a .docx skompilowanym egzemplarzem:
+widoczne notatki robocze (każdy cytat zaczynający się znacznikiem emoji,
+np. \"> \u{1f7e2} **[DRAFTED]** ...\"), komentarze HTML i dawne wiersze
+[DRAFTED]/[EXPANSION NOTE] są usuwane przed zamianą, więc nigdy nie trafiają
+do dokumentu. Notatka \"> \u{1f9ed} **[TABLE OF CONTENTS]**\" zamienia się
+w spis treści pandoc.
+
+Dyrektywy warunkowe ITA-MD (docs/ITA-MD) też są usuwane, z zachowaniem
+wszystkich gałęzi i z ostrzeżeniem: taki plik jest źródłem, nie egzemplarzem.
+Użyj --itamd-profile, aby skompilować go dla jednej konfiguracji.
+
+Użycie:
+  md2docx [OPCJE] PLIK
+
+Argumenty:
+  PLIK                  Plik Markdown do zamiany
+
+Opcje:
+  -o, --out PLIK        Ścieżka wyniku .docx (domyślnie: nazwa wejścia z .docx)
+  --reference-doc PLIK  Styl jak w tym wzorcowym .docx (pandoc
+                        --reference-doc: czcionki, style nagłówków, marginesy)
+  --toc                 Wstaw spis treści
+  --keep-notes          Zamień źródło dosłownie - bez usuwania notatek,
+                        komentarzy HTML i znaczników
+  --final               Egzemplarz musi być czysty: odmowa zamiany, dopóki
+                        w źródle jest znacznik TBC albo nieskompilowane
+                        dyrektywy ITA-MD
+  --itamd-profile FAKTY Skompiluj dyrektywy ITA-MD dla konfiguracji z pliku
+                        FAKTY (obiekt JSON z faktami albo manifest generatora
+                        z polem \"facts\") przed zamianą; każdy błąd ITA-MD
+                        przerywa zamianę
+  --pandoc ŚCIEŻKA      Użyj tego programu pandoc
+  -h, --help            Pokaż tę pomoc
+
+Przykłady:
+  md2docx raport.md
+  md2docx raport.md -o \"Raport końcowy.docx\" --reference-doc style.docx
+  md2docx \"raport (źródło).md\" -o \"raport (wersja końcowa).docx\" --final
+
+Komunikaty są w języku systemu (polski albo angielski); MDFILES_LANG=pl
+albo MDFILES_LANG=en wybiera język.
 ";
 
 fn main() -> ExitCode {
@@ -68,32 +118,32 @@ fn main() -> ExitCode {
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "-h" | "--help" => {
-                print!("{USAGE}");
+                print!("{}", pick(USAGE_PL, USAGE_EN));
                 return ExitCode::SUCCESS;
             }
             "-o" | "--out" => match args.next() {
                 Some(v) => output = Some(PathBuf::from(v)),
-                None => return fail("missing value for --out"),
+                None => return fail(&missing_value("--out")),
             },
             "--reference-doc" => match args.next() {
                 Some(v) => reference_doc = Some(PathBuf::from(v)),
-                None => return fail("missing value for --reference-doc"),
+                None => return fail(&missing_value("--reference-doc")),
             },
             "--toc" => toc = true,
             "--keep-notes" => keep_notes = true,
             "--final" => final_stage = true,
             "--pandoc" => match args.next() {
                 Some(v) => pandoc_override = Some(PathBuf::from(v)),
-                None => return fail("missing value for --pandoc"),
+                None => return fail(&missing_value("--pandoc")),
             },
             "--itamd-profile" => match args.next() {
                 Some(v) => itamd_profile = Some(PathBuf::from(v)),
-                None => return fail("missing value for --itamd-profile"),
+                None => return fail(&missing_value("--itamd-profile")),
             },
-            _ if arg.starts_with('-') => return fail(&format!("unknown option: {arg}")),
+            _ if arg.starts_with('-') => return fail(&t!("nieznana opcja: {arg}", "unknown option: {arg}")),
             _ => {
                 if input.is_some() {
-                    return fail("more than one input file given");
+                    return fail(pick("podano więcej niż jeden plik wejściowy", "more than one input file given"));
                 }
                 input = Some(PathBuf::from(arg));
             }
@@ -101,10 +151,10 @@ fn main() -> ExitCode {
     }
 
     let Some(input) = input else {
-        return fail("no input file given");
+        return fail(pick("nie podano pliku wejściowego", "no input file given"));
     };
     if !input.is_file() {
-        return fail(&format!("input not found: {}", input.display()));
+        return fail(&t!("nie znaleziono pliku wejściowego: {}", "input not found: {}", input.display()));
     }
 
     let output = output.unwrap_or_else(|| input.with_extension("docx"));
@@ -114,7 +164,7 @@ fn main() -> ExitCode {
     // invocation instead of masking it behind the install instructions.
     if let Some(reference) = &reference_doc {
         if !reference.is_file() {
-            return fail(&format!("reference doc not found: {}", reference.display()));
+            return fail(&t!("nie znaleziono wzorcowego dokumentu: {}", "reference doc not found: {}", reference.display()));
         }
     }
 
@@ -127,7 +177,7 @@ fn main() -> ExitCode {
 
     let text = match std::fs::read_to_string(&input) {
         Ok(t) => t,
-        Err(e) => return fail(&format!("cannot read {}: {e}", input.display())),
+        Err(e) => return fail(&t!("nie można odczytać {}: {e}", "cannot read {}: {e}", input.display())),
     };
 
     // --itamd-profile: compile the ITA-MD directives for one configuration
@@ -148,8 +198,13 @@ fn main() -> ExitCode {
         eprintln!("md2docx: {}", itamd::WARNING_UNCOMPILED);
         if final_stage {
             eprintln!(
-                "md2docx: REFUSING to convert as final: the source holds {uncompiled_directives} \
-                 ITA-MD directive(s); compile it with --itamd-profile FACTS."
+                "{}",
+                t!(
+                    "md2docx: ODMOWA zamiany jako wersji końcowej: źródło zawiera dyrektywy ITA-MD \
+                     ({uncompiled_directives}); skompiluj je przez --itamd-profile FAKTY.",
+                    "md2docx: REFUSING to convert as final: the source holds {uncompiled_directives} \
+                     ITA-MD directive(s); compile it with --itamd-profile FACTS."
+                )
             );
             return ExitCode::FAILURE;
         }
@@ -188,9 +243,15 @@ fn main() -> ExitCode {
         }
         if stripped.wants_figures_list || stripped.wants_tables_list {
             eprintln!(
-                "md2docx: note - [TABLE OF FIGURES]/[LIST OF TABLES] markers were \
-                 stripped; auto-updatable Word fields need a docx post-processing \
-                 step, which pandoc cannot produce."
+                "{}",
+                pick(
+                    "md2docx: uwaga - znaczniki [TABLE OF FIGURES]/[LIST OF TABLES] \
+                     zostały usunięte; samoaktualizujące się pola Worda wymagają \
+                     obróbki pliku docx, której pandoc nie wykona.",
+                    "md2docx: note - [TABLE OF FIGURES]/[LIST OF TABLES] markers were \
+                     stripped; auto-updatable Word fields need a docx post-processing \
+                     step, which pandoc cannot produce."
+                )
             );
         }
         match write_temp(&stripped.text) {
@@ -206,14 +267,26 @@ fn main() -> ExitCode {
         if let Some(temp) = &temp_input {
             let _ = std::fs::remove_file(temp);
         }
-        eprintln!("md2docx: pandoc not found.");
+        eprintln!("{}", pick("md2docx: nie znaleziono programu pandoc.", "md2docx: pandoc not found."));
         eprintln!();
-        eprintln!("Install it and retry:");
+        eprintln!("{}", pick("Zainstaluj go i spróbuj ponownie:", "Install it and retry:"));
         eprintln!("  Windows: winget install --id JohnMacFarlane.Pandoc");
         eprintln!("  macOS:   brew install pandoc");
-        eprintln!("  Linux:   sudo apt install pandoc   (or your distro's package)");
+        eprintln!(
+            "{}",
+            pick(
+                "  Linux:   sudo apt install pandoc   (albo pakiet Twojej dystrybucji)",
+                "  Linux:   sudo apt install pandoc   (or your distro's package)"
+            )
+        );
         eprintln!();
-        eprintln!("Or point at an existing install with --pandoc <path>.");
+        eprintln!(
+            "{}",
+            pick(
+                "Albo wskaż istniejącą instalację przez --pandoc <ścieżka>.",
+                "Or point at an existing install with --pandoc <path>."
+            )
+        );
         return ExitCode::FAILURE;
     };
 
@@ -238,14 +311,14 @@ fn main() -> ExitCode {
 
     match result {
         Ok(status) if status.success() => {
-            println!("wrote {}", output.display());
+            println!("{}", t!("zapisano {}", "wrote {}", output.display()));
             ExitCode::SUCCESS
         }
         Ok(status) => {
-            eprintln!("md2docx: pandoc failed (exit code {:?})", status.code());
+            eprintln!("{}", t!("md2docx: pandoc nie powiódł się (kod wyjścia {:?})", "md2docx: pandoc failed (exit code {:?})", status.code()));
             ExitCode::FAILURE
         }
-        Err(e) => fail(&format!("cannot run pandoc ({}): {e}", pandoc.display())),
+        Err(e) => fail(&t!("nie można uruchomić pandoc ({}): {e}", "cannot run pandoc ({}): {e}", pandoc.display())),
     }
 }
 
@@ -255,7 +328,7 @@ fn write_temp(text: &str) -> Result<PathBuf, ExitCode> {
     let temp = std::env::temp_dir().join(format!("md2docx-{}.md", std::process::id()));
     match std::fs::write(&temp, text) {
         Ok(()) => Ok(temp),
-        Err(e) => Err(fail(&format!("cannot write temp file {}: {e}", temp.display()))),
+        Err(e) => Err(fail(&t!("nie można zapisać pliku tymczasowego {}: {e}", "cannot write temp file {}: {e}", temp.display()))),
     }
 }
 
@@ -264,7 +337,13 @@ fn fail_itamd(problems: &[itamd::Diagnostic]) -> ExitCode {
     for p in problems {
         eprintln!("md2docx: ITA-MD: {p}");
     }
-    eprintln!("md2docx: ITA-MD: nothing written (the compiler fails closed)");
+    eprintln!(
+        "{}",
+        pick(
+            "md2docx: ITA-MD: nic nie zapisano (kompilator przerywa przy błędzie)",
+            "md2docx: ITA-MD: nothing written (the compiler fails closed)"
+        )
+    );
     ExitCode::FAILURE
 }
 
@@ -274,8 +353,13 @@ fn refuse_final(text: &str) -> Option<ExitCode> {
     let tbc = md_core::count_tbc(text);
     if tbc > 0 {
         eprintln!(
-            "md2docx: REFUSING to convert as final: {tbc} TBC placeholder(s) \
-             remain in the source."
+            "{}",
+            t!(
+                "md2docx: ODMOWA zamiany jako wersji końcowej: w źródle zostały \
+                 znaczniki TBC ({tbc}).",
+                "md2docx: REFUSING to convert as final: {tbc} TBC placeholder(s) \
+                 remain in the source."
+            )
         );
         return Some(ExitCode::FAILURE);
     }
@@ -311,6 +395,11 @@ fn find_pandoc() -> Option<PathBuf> {
 
 fn fail(msg: &str) -> ExitCode {
     eprintln!("md2docx: {msg}");
-    eprintln!("Try 'md2docx --help'.");
+    eprintln!("{}", pick("Pomoc: 'md2docx --help'.", "Try 'md2docx --help'."));
     ExitCode::FAILURE
+}
+
+/// "missing value for <flag>" in the interface language.
+fn missing_value(flag: &str) -> String {
+    t!("brak wartości dla {flag}", "missing value for {flag}")
 }
