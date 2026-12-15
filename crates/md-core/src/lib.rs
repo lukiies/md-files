@@ -123,7 +123,7 @@ pub fn render(markdown: &str, opts: &RenderOptions) -> Rendered {
     // `#section` links (a table of contents) target heading ids the viewer
     // does not generate.
     let sites = itamd::anchor_sites(&parsed);
-    let itamd_source = !sites.is_empty() || itamd::contains_directives(markdown);
+    let itamd_source = itamd::is_source(markdown);
     let mut known = itamd::html_ids(&parsed);
     known.extend(sites.iter().map(|s| s.id.clone()));
     // Table rows get their id after rendering: (row start event, id).

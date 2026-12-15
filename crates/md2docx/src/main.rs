@@ -212,6 +212,9 @@ fn main() -> ExitCode {
         }
     }
 
+    // Decided on the source: anchors or directives make it an ITA-MD source.
+    let itamd_source = itamd::is_source(&text);
+
     // Source -> deliverable: strip working notes unless asked not to.
     let deliverable = if keep_notes {
         let verbatim = compiled.unwrap_or(text);
@@ -247,11 +250,17 @@ fn main() -> ExitCode {
         stripped.text
     };
 
-    // Word has no ITA-MD anchors: they go, and internal links become their
-    // words (external links stay links) - the same as the built-in Word
-    // export. The text goes through a temp file; --resource-path keeps
-    // relative images resolving against the real input's folder.
-    let temp_input = match write_temp(&itamd::without_anchors_and_internal_links(&deliverable)) {
+    // Word has no ITA-MD anchors: in an ITA-MD source they go, and internal
+    // links become their words (external links stay links) - the same as
+    // the built-in Word export. Other documents keep their `#section` links.
+    // The text goes through a temp file; --resource-path keeps relative
+    // images resolving against the real input's folder.
+    let for_word = if itamd_source {
+        itamd::without_anchors_and_internal_links(&deliverable)
+    } else {
+        deliverable
+    };
+    let temp_input = match write_temp(&for_word) {
         Ok(temp) => temp,
         Err(code) => return code,
     };
