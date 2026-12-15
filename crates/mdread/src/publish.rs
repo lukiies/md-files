@@ -13,6 +13,9 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
+use md_core::i18n::pick;
+use md_core::t;
+
 /// Where exported pages go and where the world reads them. Empty fields
 /// switch the export off.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -36,7 +39,7 @@ impl PublishSettings {
             return Ok(PublishSettings::default());
         }
         if target.chars().chain(url.chars()).any(char::is_control) {
-            return Err("Ustawienia nie mogą zawierać znaków sterujących".into());
+            return Err(pick("Ustawienia nie mogą zawierać znaków sterujących", "The settings cannot hold control characters").into());
         }
         let parsed = Target::parse(target)?;
         let url = normalize_url(url)?;
@@ -53,7 +56,12 @@ pub struct Target {
 
 impl Target {
     pub fn parse(text: &str) -> Result<Target, String> {
-        let fail = || format!("Miejsce docelowe ma postać host:/folder/ (np. www:/var/www/strona/), a jest: {text}");
+        let fail = || {
+            t!(
+                "Miejsce docelowe ma postać host:/folder/ (np. www:/var/www/strona/), a jest: {text}",
+                "The destination has the form host:/folder/ (e.g. www:/var/www/site/), but it is: {text}"
+            )
+        };
         let (alias, dir) = text.trim().split_once(':').ok_or_else(fail)?;
         let alias_ok = !alias.is_empty()
             && alias.chars().all(|c| c.is_ascii_alphanumeric() || "._-@".contains(c))
@@ -81,17 +89,17 @@ pub fn normalize_url(text: &str) -> Result<String, String> {
     let rest = with_scheme
         .strip_prefix("https://")
         .or_else(|| with_scheme.strip_prefix("http://"))
-        .ok_or_else(|| format!("Adres publiczny musi zaczynać się od https:// (jest: {text})"))?;
+        .ok_or_else(|| t!("Adres publiczny musi zaczynać się od https:// (jest: {text})", "The public address must start with https:// (it is: {text})"))?;
     let host = rest.split('/').next().unwrap_or("");
     if host.is_empty() || host.contains(char::is_whitespace) || rest.contains(['<', '>']) {
-        return Err(format!("Adres publiczny jest niepoprawny: {text}"));
+        return Err(t!("Adres publiczny jest niepoprawny: {text}", "The public address is not valid: {text}"));
     }
     Ok(with_scheme)
 }
 
 /// The name offered for a document: its name with spaces as `-`, `.html`.
 pub fn suggested_name(doc: &Path) -> String {
-    let stem = doc.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "dokument".into());
+    let stem = doc.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| pick("dokument", "document").into());
     let stem: String = stem.split_whitespace().collect::<Vec<_>>().join("-");
     format!("{stem}.html")
 }
@@ -101,10 +109,13 @@ pub fn suggested_name(doc: &Path) -> String {
 pub fn checked_name(name: &str) -> Result<String, String> {
     let name = name.trim();
     if name.is_empty() {
-        return Err("Podaj nazwę pliku".into());
+        return Err(pick("Podaj nazwę pliku", "Enter a file name").into());
     }
     if name.contains(['/', '\\']) || name.starts_with('.') || name.chars().any(char::is_control) {
-        return Err(format!("Nazwa nie może zawierać / ani \\ ani zaczynać się kropką: {name}"));
+        return Err(t!(
+            "Nazwa nie może zawierać / ani \\ ani zaczynać się kropką: {name}",
+            "The name cannot hold / or \\ or start with a dot: {name}"
+        ));
     }
     let lower = name.to_lowercase();
     Ok(if lower.ends_with(".html") || lower.ends_with(".htm") { name.to_string() } else { format!("{name}.html") })
@@ -143,7 +154,7 @@ pub fn resolve_host(alias: &str, config: &str, ssh_dir: &Path, local_user: &str)
     use ssh2_config::{ParseRule, SshConfig};
     let parsed = SshConfig::default()
         .parse(&mut config.as_bytes(), ParseRule::ALLOW_UNKNOWN_FIELDS)
-        .map_err(|e| format!("Nie można odczytać ~/.ssh/config: {e}"))?;
+        .map_err(|e| t!("Nie można odczytać ~/.ssh/config: {e}", "Cannot read ~/.ssh/config: {e}"))?;
     let params = parsed.query(alias);
     let identity_files = match params.identity_file {
         Some(files) if !files.is_empty() => files,
@@ -171,7 +182,7 @@ pub fn ssh_dir() -> Option<PathBuf> {
 /// in with the alias's key, upload. Blocking (worker thread).
 pub fn publish(settings: &PublishSettings, name: &str, bytes: &[u8], overwrite: bool) -> Result<Uploaded, String> {
     let target = Target::parse(&settings.target)?;
-    let dir = ssh_dir().ok_or("Nie znaleziono folderu .ssh")?;
+    let dir = ssh_dir().ok_or_else(|| pick("Nie znaleziono folderu .ssh", "The .ssh folder was not found").to_string())?;
     let config = std::fs::read_to_string(dir.join("config")).unwrap_or_default();
     let local_user = std::env::var("USERNAME").or_else(|_| std::env::var("USER")).unwrap_or_default();
     let host = resolve_host(&target.alias, &config, &dir, &local_user)?;
@@ -214,12 +225,13 @@ pub fn upload(job: &Upload) -> Result<Uploaded, String> {
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
-        .map_err(|e| format!("Wysyłka: {e}"))?;
+        .map_err(|e| t!("Wysyłka: {e}", "Upload: {e}"))?;
     runtime.block_on(async {
         match tokio::time::timeout(job.timeout, upload_async(job)).await {
             Ok(result) => result,
-            Err(_) => Err(format!(
+            Err(_) => Err(t!(
                 "Serwer {}:{} nie odpowiedział w ciągu {} s",
+                "The server {}:{} did not answer within {} s",
                 job.host.host_name,
                 job.host.port,
                 job.timeout.as_secs()
@@ -245,24 +257,26 @@ impl russh::client::Handler for KnownHostsCheck {
         server_key: &russh::keys::PublicKeyOrCertificate,
     ) -> Result<bool, Self::Error> {
         let russh::keys::PublicKeyOrCertificate::PublicKey { key, .. } = server_key else {
-            *self.refusal.lock().unwrap() = Some("serwer przedstawił certyfikat, a nie klucz".into());
+            *self.refusal.lock().unwrap() = Some(pick("serwer przedstawił certyfikat, a nie klucz", "the server presented a certificate, not a key").into());
             return Ok(false);
         };
         let verdict = match russh::keys::check_known_hosts_path(&self.host, self.port, key, &self.known_hosts) {
             Ok(true) => None,
-            Ok(false) => Some(format!(
+            Ok(false) => Some(t!(
                 "klucza serwera {}:{} nie ma w {} — połącz się raz przez ssh, aby go zatwierdzić",
+                "the key of the server {}:{} is not in {} — connect once with ssh to accept it",
                 self.host,
                 self.port,
                 self.known_hosts.display()
             )),
-            Err(russh::keys::Error::KeyChanged { line }) => Some(format!(
+            Err(russh::keys::Error::KeyChanged { line }) => Some(t!(
                 "klucz serwera {}:{} jest INNY niż zapisany w {} (wiersz {line}) — wysyłka przerwana",
+                "the key of the server {}:{} is DIFFERENT from the one in {} (line {line}) — upload stopped",
                 self.host,
                 self.port,
                 self.known_hosts.display()
             )),
-            Err(e) => Some(format!("nie można sprawdzić klucza serwera: {e}")),
+            Err(e) => Some(t!("nie można sprawdzić klucza serwera: {e}", "cannot check the server key: {e}")),
         };
         let accepted = verdict.is_none();
         *self.refusal.lock().unwrap() = verdict;
@@ -288,15 +302,19 @@ async fn upload_async(job: &Upload<'_>) -> Result<Uploaded, String> {
         Err(e) => {
             let why = refusal.lock().unwrap().clone();
             return Err(match why {
-                Some(why) => format!("Odmowa połączenia: {why}"),
-                None => format!("Nie można połączyć się z {}:{}: {e}", host.host_name, host.port),
+                Some(why) => t!("Odmowa połączenia: {why}", "Connection refused: {why}"),
+                None => t!("Nie można połączyć się z {}:{}: {e}", "Cannot connect to {}:{}: {e}", host.host_name, host.port),
             });
         }
     };
 
     // Log in with the first key the server accepts.
     if host.identity_files.is_empty() {
-        return Err("Brak klucza SSH (~/.ssh/id_ed25519, id_ecdsa ani id_rsa)".into());
+        return Err(pick(
+            "Brak klucza SSH (~/.ssh/id_ed25519, id_ecdsa ani id_rsa)",
+            "No SSH key (~/.ssh/id_ed25519, id_ecdsa or id_rsa)",
+        )
+        .into());
     }
     let mut logged_in = false;
     let mut problems = Vec::new();
@@ -312,15 +330,15 @@ async fn upload_async(job: &Upload<'_>) -> Result<Uploaded, String> {
         let auth = session
             .authenticate_publickey(&host.user, russh::keys::PrivateKeyWithHashAlg::new(Arc::new(key), hash))
             .await
-            .map_err(|e| format!("Logowanie: {e}"))?;
+            .map_err(|e| t!("Logowanie: {e}", "Login: {e}"))?;
         if auth.success() {
             logged_in = true;
             break;
         }
-        problems.push(format!("{}: serwer nie przyjął klucza", path.display()));
+        problems.push(t!("{}: serwer nie przyjął klucza", "{}: the server did not accept the key", path.display()));
     }
     if !logged_in {
-        return Err(format!("Logowanie jako {} nie powiodło się ({})", host.user, problems.join("; ")));
+        return Err(t!("Logowanie jako {} nie powiodło się ({})", "Login as {} failed ({})", host.user, problems.join("; ")));
     }
 
     let channel = session.channel_open_session().await.map_err(|e| format!("SFTP: {e}"))?;
@@ -335,11 +353,12 @@ async fn upload_async(job: &Upload<'_>) -> Result<Uploaded, String> {
     let mut file = sftp
         .open_with_flags(job.remote_path, OpenFlags::CREATE | OpenFlags::TRUNCATE | OpenFlags::WRITE)
         .await
-        .map_err(|e| format!("Nie można zapisać {}: {e}", job.remote_path))?;
-    file.write_all(job.bytes).await.map_err(|e| format!("Wysyłka przerwana: {e}"))?;
-    file.shutdown().await.map_err(|e| format!("Wysyłka przerwana: {e}"))?;
+        .map_err(|e| t!("Nie można zapisać {}: {e}", "Cannot write {}: {e}", job.remote_path))?;
+    let interrupted = |e: std::io::Error| t!("Wysyłka przerwana: {e}", "Upload interrupted: {e}");
+    file.write_all(job.bytes).await.map_err(interrupted)?;
+    file.shutdown().await.map_err(interrupted)?;
     let _ = sftp.close().await;
-    let _ = session.disconnect(russh::Disconnect::ByApplication, "", "pl").await;
+    let _ = session.disconnect(russh::Disconnect::ByApplication, "", md_core::i18n::lang().code()).await;
     Ok(Uploaded::Written)
 }
 
@@ -353,6 +372,17 @@ mod sftp_server;
 #[cfg(test)]
 mod tests {
     use super::*;
+    use md_core::i18n::{with_lang, Lang};
+
+    #[test]
+    fn test_settings_errors_follow_the_language() {
+        let pl = with_lang(Lang::Pl, || PublishSettings::from_input("www", "x.com")).unwrap_err();
+        assert!(pl.starts_with("Miejsce docelowe ma postać host:/folder/"), "{pl}");
+        let en = with_lang(Lang::En, || PublishSettings::from_input("www", "x.com")).unwrap_err();
+        assert_eq!(en, "The destination has the form host:/folder/ (e.g. www:/var/www/site/), but it is: www");
+        assert_eq!(with_lang(Lang::En, || checked_name(" ")).unwrap_err(), "Enter a file name");
+        assert_eq!(with_lang(Lang::Pl, || checked_name(" ")).unwrap_err(), "Podaj nazwę pliku");
+    }
 
     #[test]
     fn test_settings_from_input() {
@@ -457,8 +487,10 @@ mod tests {
     #[test]
     fn test_upload_refuses_an_unknown_server_key() {
         let f = fixture("unknown", false);
-        let err = upload(&job(&f, "/srv/a.html", b"x", true)).unwrap_err();
+        let err = with_lang(Lang::Pl, || upload(&job(&f, "/srv/a.html", b"x", true))).unwrap_err();
         assert!(err.contains("Odmowa połączenia") && err.contains("known_hosts"), "{err}");
+        let err = with_lang(Lang::En, || upload(&job(&f, "/srv/a.html", b"x", true))).unwrap_err();
+        assert!(err.starts_with("Connection refused: the key of the server") && err.contains("known_hosts"), "{err}");
         assert!(f.files.lock().unwrap().is_empty(), "nothing sent to an untrusted server");
         let _ = std::fs::remove_dir_all(&f.dir);
     }
@@ -472,7 +504,7 @@ mod tests {
             format!("[127.0.0.1]:{} {}\n", f.host.port, other.public_key().to_openssh().unwrap()),
         )
         .unwrap();
-        let err = upload(&job(&f, "/srv/a.html", b"x", true)).unwrap_err();
+        let err = with_lang(Lang::Pl, || upload(&job(&f, "/srv/a.html", b"x", true))).unwrap_err();
         assert!(err.contains("INNY"), "{err}");
         assert!(f.files.lock().unwrap().is_empty());
         let _ = std::fs::remove_dir_all(&f.dir);
@@ -484,7 +516,7 @@ mod tests {
         let stranger = russh::keys::PrivateKey::random(&mut rand::rng(), russh::keys::Algorithm::Ed25519).unwrap();
         std::fs::write(&f.host.identity_files[0], stranger.to_openssh(russh::keys::ssh_key::LineEnding::LF).unwrap().as_bytes())
             .unwrap();
-        let err = upload(&job(&f, "/srv/a.html", b"x", true)).unwrap_err();
+        let err = with_lang(Lang::Pl, || upload(&job(&f, "/srv/a.html", b"x", true))).unwrap_err();
         assert!(err.contains("Logowanie jako tester nie powiodło się"), "{err}");
         let _ = std::fs::remove_dir_all(&f.dir);
     }

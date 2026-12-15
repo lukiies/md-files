@@ -33,3 +33,5 @@ arboard = { version = "3", default-features = false }
 rand = "0.10"
 zip = { version = "2", default-features = false, features = ["deflate"] }
 tokio = { version = "1", features = ["rt-multi-thread", "net", "macros"] }
+# The diagram smoke test measures the pictures' pixels.
+png = "0.18"

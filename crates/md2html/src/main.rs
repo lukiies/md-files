@@ -7,9 +7,10 @@ use std::io::Read;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use md_core::{itamd, render, wrap_html, AssetMode, PageOptions, RenderOptions};
+use md_core::i18n::pick;
+use md_core::{itamd, render, t, wrap_html, AssetMode, PageOptions, RenderOptions};
 
-const USAGE: &str = "\
+const USAGE_EN: &str = "\
 md2html - convert Markdown to HTML (GFM, mermaid diagrams, syntax highlighting)
 
 Usage:
@@ -38,7 +39,7 @@ Options:
                    dimmed. Any ITA-MD error stops the conversion.
   -h, --help       Show this help
 
-A source with ITA-MD 1.0 directives (docs/ITA-MD) is shown annotated:
+A source with ITA-MD directives (docs/ITA-MD) is shown annotated:
 conditions as framed regions and chips, with a show/hide switch. The fact
 vocabulary (itamd-slownik.json) is looked up from the input's folder upwards.
 
@@ -46,6 +47,51 @@ Examples:
   md2html README.md -o README.html
   md2html --embed --dark notes.md -o notes.html
   cat notes.md | md2html --body
+
+Messages follow the system language (Polish or English); set MDFILES_LANG=pl
+or MDFILES_LANG=en to choose.
+";
+
+const USAGE_PL: &str = "\
+md2html - zamiana Markdown na HTML (GFM, diagramy mermaid, kolorowanie składni)
+
+Użycie:
+  md2html [OPCJE] [PLIK]
+
+Argumenty:
+  [PLIK]           Plik Markdown do zamiany (bez niego czytane jest stdin)
+
+Opcje:
+  -o, --out PLIK   Zapisz wynik do PLIKU zamiast na stdout
+  --save           Zapisz wynik obok pliku wejściowego (ta sama nazwa
+                   z rozszerzeniem .html); wymaga PLIKU wejściowego
+  --body           Wypisz tylko fragment body (bez otoczki <html>)
+  --embed          Samodzielna strona: biblioteki mermaid/highlight wbudowane,
+                   plik działa w pełni offline (domyślnie z publicznych CDN)
+  --dark           Ciemny schemat kolorów (domyślnie: jasny)
+  --title TEKST    <title> strony (domyślnie: nazwa pliku wejściowego)
+  --strip-notes    Usuń notatki robocze widoczne tylko w źródle
+                   (notatki-cytaty z emoji, np. \"> \u{1f7e2} **[DRAFTED]** ...\",
+                   komentarze HTML, dyrektywy ITA-MD z zachowaniem wszystkich
+                   gałęzi) - podgląd dokumentu jako egzemplarza
+  --itamd-profile FAKTY
+                   Skompiluj dyrektywy warunkowe ITA-MD dla konfiguracji
+                   z pliku FAKTY (obiekt JSON z faktami albo manifest
+                   generatora z polem \"facts\"); zaślepki są przygaszone.
+                   Każdy błąd ITA-MD przerywa zamianę.
+  -h, --help       Pokaż tę pomoc
+
+Źródło z dyrektywami ITA-MD (docs/ITA-MD) jest pokazywane z adnotacjami:
+warunki jako ramki i etykiety, z przełącznikiem pokaż/ukryj. Słownik faktów
+(itamd-slownik.json) jest szukany od folderu pliku wejściowego w górę.
+
+Przykłady:
+  md2html README.md -o README.html
+  md2html --embed --dark notatki.md -o notatki.html
+  cat notatki.md | md2html --body
+
+Komunikaty są w języku systemu (polski albo angielski); MDFILES_LANG=pl
+albo MDFILES_LANG=en wybiera język.
 ";
 
 fn main() -> ExitCode {
@@ -63,12 +109,12 @@ fn main() -> ExitCode {
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "-h" | "--help" => {
-                print!("{USAGE}");
+                print!("{}", pick(USAGE_PL, USAGE_EN));
                 return ExitCode::SUCCESS;
             }
             "-o" | "--out" => match args.next() {
                 Some(v) => output = Some(PathBuf::from(v)),
-                None => return fail("missing value for --out"),
+                None => return fail(&missing_value("--out")),
             },
             "--body" => body_only = true,
             "--embed" => embed = true,
@@ -77,18 +123,18 @@ fn main() -> ExitCode {
             "--save" => save_next_to_input = true,
             "--title" => match args.next() {
                 Some(v) => title = Some(v),
-                None => return fail("missing value for --title"),
+                None => return fail(&missing_value("--title")),
             },
             "--itamd-profile" => match args.next() {
                 Some(v) => itamd_profile = Some(PathBuf::from(v)),
-                None => return fail("missing value for --itamd-profile"),
+                None => return fail(&missing_value("--itamd-profile")),
             },
             _ if arg.starts_with('-') => {
-                return fail(&format!("unknown option: {arg}"));
+                return fail(&t!("nieznana opcja: {arg}", "unknown option: {arg}"));
             }
             _ => {
                 if input.is_some() {
-                    return fail("more than one input file given");
+                    return fail(pick("podano więcej niż jeden plik wejściowy", "more than one input file given"));
                 }
                 input = Some(PathBuf::from(arg));
             }
@@ -98,7 +144,7 @@ fn main() -> ExitCode {
     // --save: derive the output path from the input file (context-menu use).
     if save_next_to_input {
         match (&input, &output) {
-            (None, _) => return fail("--save needs a FILE input (not stdin)"),
+            (None, _) => return fail(pick("--save wymaga PLIKU wejściowego (nie stdin)", "--save needs a FILE input (not stdin)")),
             (Some(path), None) => output = Some(path.with_extension("html")),
             (Some(_), Some(_)) => {} // explicit -o wins
         }
@@ -109,7 +155,7 @@ fn main() -> ExitCode {
         Some(path) => {
             let text = match std::fs::read_to_string(path) {
                 Ok(t) => t,
-                Err(e) => return fail(&format!("cannot read {}: {e}", path.display())),
+                Err(e) => return fail(&t!("nie można odczytać {}: {e}", "cannot read {}: {e}", path.display())),
             };
             let title = path
                 .file_name()
@@ -120,7 +166,7 @@ fn main() -> ExitCode {
         None => {
             let mut text = String::new();
             if let Err(e) = std::io::stdin().read_to_string(&mut text) {
-                return fail(&format!("cannot read stdin: {e}"));
+                return fail(&t!("nie można odczytać stdin: {e}", "cannot read stdin: {e}"));
             }
             (text, None, "Markdown".to_string())
         }
@@ -162,7 +208,13 @@ fn main() -> ExitCode {
         );
         let errors = annotated.diagnostics.iter().filter(|d| d.is_error()).count();
         if errors > 0 {
-            eprintln!("md2html: ITA-MD: {errors} error(s) in the source (listed at the top of the page)");
+            eprintln!(
+                "{}",
+                t!(
+                    "md2html: ITA-MD: błędy w źródle: {errors} (lista na początku strony)",
+                    "md2html: ITA-MD: {errors} error(s) in the source (listed at the top of the page)"
+                )
+            );
         }
         annotated.markdown
     } else {
@@ -202,9 +254,9 @@ fn main() -> ExitCode {
     match &output {
         Some(path) => {
             if let Err(e) = std::fs::write(path, &html) {
-                return fail(&format!("cannot write {}: {e}", path.display()));
+                return fail(&t!("nie można zapisać {}: {e}", "cannot write {}: {e}", path.display()));
             }
-            eprintln!("wrote {} ({} bytes)", path.display(), html.len());
+            eprintln!("{}", t!("zapisano {} ({} bajtów)", "wrote {} ({} bytes)", path.display(), html.len()));
         }
         None => print!("{html}"),
     }
@@ -213,7 +265,7 @@ fn main() -> ExitCode {
 
 fn fail(msg: &str) -> ExitCode {
     eprintln!("md2html: {msg}");
-    eprintln!("Try 'md2html --help'.");
+    eprintln!("{}", pick("Pomoc: 'md2html --help'.", "Try 'md2html --help'."));
     ExitCode::FAILURE
 }
 
@@ -222,6 +274,17 @@ fn fail_itamd(problems: &[itamd::Diagnostic]) -> ExitCode {
     for p in problems {
         eprintln!("md2html: ITA-MD: {p}");
     }
-    eprintln!("md2html: ITA-MD: nothing written (the compiler fails closed)");
+    eprintln!(
+        "{}",
+        pick(
+            "md2html: ITA-MD: nic nie zapisano (kompilator przerywa przy błędzie)",
+            "md2html: ITA-MD: nothing written (the compiler fails closed)"
+        )
+    );
     ExitCode::FAILURE
+}
+
+/// "missing value for <flag>" in the interface language.
+fn missing_value(flag: &str) -> String {
+    t!("brak wartości dla {flag}", "missing value for {flag}")
 }
