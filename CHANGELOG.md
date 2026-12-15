@@ -7,6 +7,52 @@ All notable changes to md-files are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.7.0] - 2026-12-15
+
+Your language, your documents. The tools speak Polish on a Polish system and
+English everywhere else; ITA-MD 1.2 directives can be written in English or
+Polish and take every document-specific value from a settings file; Word
+diagrams follow Word's light and dark mode.
+
+### Added
+- **All tools** — the user interface follows the system language: Polish on
+  a Polish system, English otherwise; `MDFILES_LANG=en|pl` overrides it
+  (`md_core::i18n`).
+- **ITA-MD 1.2** — English directives equivalent to the Polish ones: `IF`,
+  `ELSE IF`, `ELSE`, `END`, `ROW`, `TABLE`, `stub: number|title|none`,
+  `columns: level`; both languages compile to the same result, also mixed in
+  one document.
+- **ITA-MD 1.2** — the settings file `itamd.json` (English or Polish keys):
+  the ordered levels and the fact that holds them, the stub wordings and the
+  known constants. Without it, stubs default to "Not applicable." /
+  "Nie dotyczy." in the directive's language. New codes IMD-308 (TABLE
+  without levels) and IMD-507 (invalid settings file).
+- **ITA-MD 1.1** — anchors `{#id}` at the start of a block and internal links
+  `[text](#id)`: the HTML gets `id` attributes, a link to a missing anchor is
+  printed as text, Word gets the text without anchors. New code IMD-801
+  (duplicate anchor).
+- **docs/ITA-MD** — the full handbook in English (`handbook-ITA-MD.md`) next
+  to the Polish one, with a neutral worked example (`docs/ITA-MD/examples/`:
+  a service catalogue with plans Basic, Standard and Premium). The examples of
+  both handbooks are tests.
+
+### Changed
+- **mdread** — mermaid diagrams in Word exports have a transparent
+  background and colours readable on a white and on a black page, so they
+  follow Word's light or dark mode when the document is opened.
+- **ITA-MD** — nothing specific to one kind of document is built into the
+  tools any more: levels, stub wordings and constants come from
+  `itamd.json`; an identifier starting with an uppercase letter is a
+  constant, one starting with a lowercase letter is a fact. The vocabulary
+  file accepts English keys and the name `itamd-vocabulary.json`.
+- **Documentation** — README, changelog and handbook in English first, with
+  Polish versions alongside.
+
+### Removed
+- Examples, test data and the comparison test that came from a private
+  project; replaced by generated, neutral examples that exercise the same
+  features.
+
 ## [0.6.0] - 2026-12-15
 
 Share what you read. mdread publishes the document on screen to your web
@@ -14,13 +60,14 @@ server and hands you the address; Word exports keep their diagrams and look
 like a document written in Word.
 
 ### Added
-- **mdread** — "Eksport": publish the document as a self-contained HTML page
-  to a web server. "Ustaw." stores the target (`<ssh alias>:/folder/`, as
-  for `scp`) and the folder's public address in mdread's config file, so
-  they apply to every document; the "Eksport" button appears only when both
-  are set. It asks for the file name, asks before replacing a file already
-  on the server, and shows the full address with "Kopiuj" and "Otwórz" —
-  the address is already on the clipboard.
+- **mdread** — Export (Eksport): publish the document as a self-contained
+  HTML page to a web server. Settings (Ustaw.) stores the target
+  (`<ssh alias>:/folder/`, as for `scp`) and the folder's public address in
+  mdread's config file, so they apply to every document; the Export button
+  appears only when both are set. It asks for the file name, asks before
+  replacing a file already on the server, and shows the full address with
+  Copy (Kopiuj) and Open (Otwórz) — the address is already on the
+  clipboard.
 - **mdread** — a built-in SFTP client (`russh`, `russh-sftp`; the protocol
   `scp` uses today), so no `scp`/`ssh` program is needed: the alias is read
   from `~/.ssh/config` (`ssh2-config`), the login uses the alias's key, and
@@ -40,7 +87,7 @@ like a document written in Word.
 - **CI** — a release tag that differs from the `Cargo.toml` version fails the
   build.
 - **mdread** — `MDREAD_SMOKE_PUBLISH=<name>`: an end-to-end test mode for
-  "Eksport"; `MDREAD_CONFIG` and `MDREAD_SSH_DIR` point mdread at a test's own
+  Export; `MDREAD_CONFIG` and `MDREAD_SSH_DIR` point mdread at a test's own
   config file and ssh folder (tests never touch the user's files or a real
   server).
 - **Documentation** — README and changelog in English and Polish
@@ -75,7 +122,7 @@ not needed for them.
   document's folder with the document's name suggested; a notice in the
   corner reports the result or the reason for a failure. Markdown is a byte
   copy of the source; HTML and Word get the deliverable (working notes
-  stripped, ITA-MD compiled for the active "Podgląd dla profilu…" fact set,
+  stripped, ITA-MD compiled for the active profile preview's fact set,
   otherwise stripped with every branch kept and a warning). The conversion
   runs in the background, so a large document never freezes the window, and
   the source file is never overwritten by a save.
@@ -112,8 +159,8 @@ own handbook and versioned separately from the tools.
   file `itamd-slownik.json` and fact sets, compilation semantics with the
   exact stub wordings, the pass order, fail-closed behaviour, the error
   catalogue IMD-001…IMD-701, authoring rules, reading sources in mdread,
-  migration from the provisional HTML-comment markers, a worked example from
-  the contract templates, and a glossary. The standard has its own changelog
+  migration from the provisional HTML-comment markers, a worked example, and
+  a glossary. The standard has its own changelog
   (`docs/ITA-MD/CHANGELOG.md`, ITA-MD MAJOR.MINOR). The handbook's examples
   are executable tests.
 - **md-core** — `itamd` module: code-aware lexer and checker with the full
@@ -123,12 +170,11 @@ own handbook and versioned separately from the tools.
   external assets), `strip_directives`, the compiler (`compile`, with
   `project` and `cleanup` for generators that add their own steps),
   vocabulary and fact-set loading, and a small strict JSON reader. The
-  compiler output is byte-identical to the contract generator's reference
-  implementation (78 template × profile cases and 52 stored copy parts); an
-  opt-in golden test (`ITAMD_BAU_DIR`) repeats the comparison.
+  compiler output was checked byte for byte against an existing reference
+  implementation.
 - **mdread** — sources with directives are shown annotated with a
-  "Warunki: pokaż / ukryj" switch (remembered in the config file) and a
-  "Podgląd dla profilu…" button that compiles the source for a chosen fact
+  show/hide switch for the conditions (Warunki: pokaż / ukryj, remembered in
+  the config file) and a profile preview button (Podgląd dla profilu…) that compiles the source for a chosen fact
   set (stubs dimmed; `--itamd-profile FACTS` opens the preview directly).
   The smoke mode reports how many ITA-MD chips and dimmed stubs the page
   rendered.
@@ -138,8 +184,8 @@ own handbook and versioned separately from the tools.
 
 ### Changed
 - **md2docx** and **md2html --strip-notes** strip ITA-MD directives (every
-  branch kept) and warn "plik zawiera dyrektywy ITA-MD 1.0 — to źródło, nie
-  egzemplarz; użyj kompilatora"; `md2docx --final` refuses a source that
+  branch kept) and warn that the file holds ITA-MD directives and is a
+  source, not a deliverable; `md2docx --final` refuses a source that
   still holds directives.
 
 ### Fixed

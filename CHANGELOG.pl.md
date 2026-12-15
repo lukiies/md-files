@@ -7,6 +7,53 @@ Wszystkie ważne zmiany w md-files są opisane w tym pliku.
 Format opiera się na [Keep a Changelog](https://keepachangelog.com/pl/),
 a projekt stosuje [wersjonowanie semantyczne](https://semver.org/lang/pl/).
 
+## [0.7.0] - 2026-12-15
+
+Twój język, Twoje dokumenty. Narzędzia mówią po polsku w polskim systemie,
+a po angielsku w każdym innym; dyrektywy ITA-MD 1.2 można pisać po polsku
+albo po angielsku, a wszystkie wartości właściwe dla rodzaju dokumentów
+pochodzą z pliku ustawień; diagramy w Wordzie dopasowują się do jasnego
+i ciemnego trybu.
+
+### Dodane
+- **Wszystkie narzędzia** — interfejs w języku systemu: po polsku
+  w polskim systemie, w innym po angielsku; `MDFILES_LANG=pl|en` wybiera
+  język samodzielnie (`md_core::i18n`).
+- **ITA-MD 1.2** — angielskie dyrektywy równoważne polskim: `IF`, `ELSE IF`,
+  `ELSE`, `END`, `ROW`, `TABLE`, `stub: number|title|none`,
+  `columns: level`; oba języki dają ten sam wynik, także wymieszane w jednym
+  dokumencie.
+- **ITA-MD 1.2** — plik ustawień `itamd.json` (klucze polskie albo
+  angielskie): uporządkowane poziomy i fakt, który je przechowuje, brzmienie
+  zaślepek i znane stałe. Bez pliku zaślepki domyślne to „Nie dotyczy.” /
+  „Not applicable.” w języku dyrektywy. Nowe kody IMD-308 (TABELA bez
+  poziomów) i IMD-507 (nieprawidłowy plik ustawień).
+- **ITA-MD 1.1** — kotwice `{#id}` na początku bloku i odnośniki wewnętrzne
+  `[tekst](#id)`: HTML dostaje atrybuty `id`, odnośnik do nieistniejącej
+  kotwicy jest drukowany jako tekst, Word dostaje tekst bez kotwic. Nowy kod
+  IMD-801 (powtórzona kotwica).
+- **docs/ITA-MD** — pełny podręcznik po angielsku (`handbook-ITA-MD.md`) obok
+  polskiego, z neutralnym przykładem (`docs/ITA-MD/examples/`: katalog usług
+  z planami Basic, Standard i Premium). Przykłady obu podręczników są
+  testami.
+
+### Zmienione
+- **mdread** — diagramy mermaid w eksporcie do Worda mają przezroczyste tło
+  i kolory czytelne na białej i na czarnej stronie, więc dopasowują się do
+  jasnego albo ciemnego trybu Worda w chwili otwarcia dokumentu.
+- **ITA-MD** — w narzędziach nie ma już nic wbudowanego na stałe dla
+  jednego rodzaju dokumentów: poziomy, brzmienie zaślepek i stałe pochodzą
+  z `itamd.json`; identyfikator zaczynający się wielką literą jest stałą,
+  małą literą — faktem. Słownik przyjmuje klucze angielskie i nazwę
+  `itamd-vocabulary.json`.
+- **Dokumentacja** — README, historia zmian i podręcznik najpierw po
+  angielsku, obok wersje polskie.
+
+### Usunięte
+- Przykłady, dane testowe i test porównawczy pochodzące z prywatnego
+  projektu; zastąpione wygenerowanymi, neutralnymi przykładami, które
+  sprawdzają te same funkcje.
+
 ## [0.6.0] - 2026-12-15
 
 Udostępniaj to, co czytasz. mdread publikuje oglądany dokument na Twoim
@@ -115,7 +162,7 @@ i ma numerację wersji niezależną od narzędzi.
   z dokładnym brzmieniem zaślepek, kolejność przebiegów, zachowanie przy
   błędzie (fail-closed), katalog błędów IMD-001…IMD-701, zasady pisania,
   czytanie źródeł w mdread, migracja z tymczasowych znaczników w komentarzach
-  HTML, przykład z szablonów umów i słowniczek. Standard ma własną historię
+  HTML, pełny przykład i słowniczek. Standard ma własną historię
   zmian (`docs/ITA-MD/CHANGELOG.md`, ITA-MD MAJOR.MINOR). Przykłady
   z podręcznika są wykonywalnymi testami.
 - **md-core** — moduł `itamd`: analizator leksykalny świadomy kodu i kontrola
@@ -125,10 +172,8 @@ i ma numerację wersji niezależną od narzędzi.
   i ciemna paleta, bez zasobów zewnętrznych), `strip_directives`, kompilator
   (`compile`, z `project` i `cleanup` dla generatorów z własnymi krokami),
   wczytywanie słownika i zestawów faktów oraz mały, ścisły czytnik JSON.
-  Wynik kompilatora jest bajt w bajt zgodny z wzorcową implementacją
-  generatora umów (78 przypadków szablon × profil i 52 zapisane części
-  egzemplarzy); opcjonalny test porównawczy (`ITAMD_BAU_DIR`) powtarza to
-  porównanie.
+  Wynik kompilatora został sprawdzony bajt w bajt z istniejącą implementacją
+  wzorcową.
 - **mdread** — źródła z dyrektywami są pokazywane z adnotacjami,
   z przełącznikiem „Warunki: pokaż / ukryj” (zapamiętywanym w pliku ustawień)
   i przyciskiem „Podgląd dla profilu…”, który kompiluje źródło dla wybranego
