@@ -145,7 +145,7 @@ fn main() -> ExitCode {
     };
     let uncompiled_directives = if compiled.is_none() { itamd::count_directives(&text) } else { 0 };
     if uncompiled_directives > 0 {
-        eprintln!("md2docx: {}", itamd::WARNING_UNCOMPILED);
+        eprintln!("md2docx: {}", itamd::warning_uncompiled());
         if final_stage {
             eprintln!(
                 "md2docx: REFUSING to convert as final: the source holds {uncompiled_directives} \

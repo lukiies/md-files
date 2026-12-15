@@ -5,6 +5,9 @@
 
 use std::fmt;
 
+use crate::i18n::pick;
+use crate::t;
+
 /// A parsed JSON value.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Json {
@@ -42,15 +45,16 @@ impl Json {
         }
     }
 
-    /// A short Polish name of the value's type, for error messages.
+    /// A short name of the value's type, for error messages, in the
+    /// user-interface language.
     pub fn type_name(&self) -> &'static str {
         match self {
             Json::Null => "null",
-            Json::Bool(_) => "wartość logiczna",
-            Json::Number(_) => "liczba",
-            Json::String(_) => "tekst",
-            Json::Array(_) => "tablica",
-            Json::Object(_) => "obiekt",
+            Json::Bool(_) => pick("wartość logiczna", "a logical value"),
+            Json::Number(_) => pick("liczba", "a number"),
+            Json::String(_) => pick("tekst", "a text"),
+            Json::Array(_) => pick("tablica", "an array"),
+            Json::Object(_) => pick("obiekt", "an object"),
         }
     }
 }
@@ -65,7 +69,8 @@ pub struct JsonError {
 
 impl fmt::Display for JsonError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "linia {}, kolumna {}: {}", self.line, self.column, self.message)
+        let (line, column) = (self.line, self.column);
+        write!(f, "{}: {}", t!("linia {line}, kolumna {column}", "line {line}, column {column}"), self.message)
     }
 }
 
@@ -124,15 +129,15 @@ impl Reader<'_> {
             Some(b'f') if self.eat("false") => Ok(Json::Bool(false)),
             Some(b'n') if self.eat("null") => Ok(Json::Null),
             Some(b'-' | b'0'..=b'9') => self.number(),
-            Some(_) => Err(self.error("oczekiwano wartości JSON")),
-            None => Err(self.error("nieoczekiwany koniec pliku")),
+            Some(_) => Err(self.error(pick("oczekiwano wartości JSON", "a JSON value was expected"))),
+            None => Err(self.error(pick("nieoczekiwany koniec pliku", "unexpected end of the file"))),
         }
     }
 
     fn enter(&mut self) -> Result<(), JsonError> {
         self.depth += 1;
         if self.depth > 64 {
-            return Err(self.error("zbyt głębokie zagnieżdżenie"));
+            return Err(self.error(pick("zbyt głębokie zagnieżdżenie", "nesting too deep")));
         }
         Ok(())
     }
@@ -149,17 +154,17 @@ impl Reader<'_> {
         loop {
             self.skip_ws();
             if self.peek() != Some(b'"') {
-                return Err(self.error("oczekiwano klucza w cudzysłowie"));
+                return Err(self.error(pick("oczekiwano klucza w cudzysłowie", "a quoted key was expected")));
             }
             let key_pos = self.pos;
             let key = self.string()?;
             if pairs.iter().any(|(k, _)| *k == key) {
                 self.pos = key_pos;
-                return Err(self.error(&format!("powtórzony klucz \"{key}\"")));
+                return Err(self.error(&t!("powtórzony klucz \"{key}\"", "repeated key \"{key}\"")));
             }
             self.skip_ws();
             if !self.eat(":") {
-                return Err(self.error("oczekiwano „:” po kluczu"));
+                return Err(self.error(pick("oczekiwano „:” po kluczu", "“:” was expected after the key")));
             }
             self.skip_ws();
             let value = self.value()?;
@@ -172,7 +177,7 @@ impl Reader<'_> {
                 self.depth -= 1;
                 return Ok(Json::Object(pairs));
             }
-            return Err(self.error("oczekiwano „,” albo „}”"));
+            return Err(self.error(pick("oczekiwano „,” albo „}”", "“,” or “}” was expected")));
         }
     }
 
@@ -196,7 +201,7 @@ impl Reader<'_> {
                 self.depth -= 1;
                 return Ok(Json::Array(items));
             }
-            return Err(self.error("oczekiwano „,” albo „]”"));
+            return Err(self.error(pick("oczekiwano „,” albo „]”", "“,” or “]” was expected")));
         }
     }
 
@@ -206,7 +211,7 @@ impl Reader<'_> {
         loop {
             let rest = &self.text[self.pos..];
             let Some(c) = rest.chars().next() else {
-                return Err(self.error("niezakończony tekst"));
+                return Err(self.error(pick("niezakończony tekst", "unterminated string")));
             };
             match c {
                 '"' => {
@@ -216,7 +221,7 @@ impl Reader<'_> {
                 '\\' => {
                     self.pos += 1;
                     let Some(e) = self.peek() else {
-                        return Err(self.error("niezakończona sekwencja ucieczki"));
+                        return Err(self.error(pick("niezakończona sekwencja ucieczki", "unterminated escape sequence")));
                     };
                     self.pos += 1;
                     match e {
@@ -232,28 +237,28 @@ impl Reader<'_> {
                             let first = self.hex4()?;
                             let code = if (0xD800..0xDC00).contains(&first) {
                                 if !self.eat("\\u") {
-                                    return Err(self.error("niesparowany surogat UTF-16"));
+                                    return Err(self.error(pick("niesparowany surogat UTF-16", "unpaired UTF-16 surrogate")));
                                 }
                                 let second = self.hex4()?;
                                 if !(0xDC00..0xE000).contains(&second) {
-                                    return Err(self.error("niesparowany surogat UTF-16"));
+                                    return Err(self.error(pick("niesparowany surogat UTF-16", "unpaired UTF-16 surrogate")));
                                 }
                                 0x10000 + ((first - 0xD800) << 10) + (second - 0xDC00)
                             } else if (0xDC00..0xE000).contains(&first) {
-                                return Err(self.error("niesparowany surogat UTF-16"));
+                                return Err(self.error(pick("niesparowany surogat UTF-16", "unpaired UTF-16 surrogate")));
                             } else {
                                 first
                             };
                             match char::from_u32(code) {
                                 Some(ch) => out.push(ch),
-                                None => return Err(self.error("nieprawidłowy znak \\u")),
+                                None => return Err(self.error(pick("nieprawidłowy znak \\u", "invalid \\u character"))),
                             }
                         }
-                        _ => return Err(self.error("nieznana sekwencja ucieczki")),
+                        _ => return Err(self.error(pick("nieznana sekwencja ucieczki", "unknown escape sequence"))),
                     }
                 }
                 c if (c as u32) < 0x20 => {
-                    return Err(self.error("znak sterujący w tekście (użyj sekwencji ucieczki)"))
+                    return Err(self.error(pick("znak sterujący w tekście (użyj sekwencji ucieczki)", "control character in a string (use an escape sequence)")))
                 }
                 c => {
                     out.push(c);
@@ -266,7 +271,7 @@ impl Reader<'_> {
     fn hex4(&mut self) -> Result<u32, JsonError> {
         let digits = self.text.get(self.pos..self.pos + 4).unwrap_or("");
         if digits.len() != 4 || !digits.bytes().all(|b| b.is_ascii_hexdigit()) {
-            return Err(self.error("oczekiwano czterech cyfr szesnastkowych"));
+            return Err(self.error(pick("oczekiwano czterech cyfr szesnastkowych", "four hexadecimal digits were expected")));
         }
         self.pos += 4;
         Ok(u32::from_str_radix(digits, 16).unwrap())
@@ -286,12 +291,12 @@ impl Reader<'_> {
                     i += 1;
                 }
             }
-            _ => return Err(self.error("nieprawidłowa liczba")),
+            _ => return Err(self.error(pick("nieprawidłowa liczba", "invalid number"))),
         }
         if bytes.get(i) == Some(&b'.') {
             i += 1;
             if !matches!(bytes.get(i), Some(b'0'..=b'9')) {
-                return Err(self.error("nieprawidłowa liczba"));
+                return Err(self.error(pick("nieprawidłowa liczba", "invalid number")));
             }
             while matches!(bytes.get(i), Some(b'0'..=b'9')) {
                 i += 1;
@@ -303,7 +308,7 @@ impl Reader<'_> {
                 i += 1;
             }
             if !matches!(bytes.get(i), Some(b'0'..=b'9')) {
-                return Err(self.error("nieprawidłowa liczba"));
+                return Err(self.error(pick("nieprawidłowa liczba", "invalid number")));
             }
             while matches!(bytes.get(i), Some(b'0'..=b'9')) {
                 i += 1;
@@ -313,7 +318,7 @@ impl Reader<'_> {
         self.text[start..i]
             .parse::<f64>()
             .map(Json::Number)
-            .map_err(|_| self.error("nieprawidłowa liczba"))
+            .map_err(|_| self.error(pick("nieprawidłowa liczba", "invalid number")))
     }
 }
 
@@ -352,9 +357,13 @@ mod tests {
 
     #[test]
     fn test_errors_carry_position() {
-        let e = parse("{\n  \"a\": 1,\n  \"a\": 2\n}").unwrap_err();
+        let text = "{\n  \"a\": 1,\n  \"a\": 2\n}";
+        let e = crate::i18n::with_lang(crate::i18n::Lang::Pl, || parse(text).unwrap_err());
         assert_eq!(e.line, 3);
         assert!(e.message.contains("powtórzony klucz"), "{e}");
+        crate::i18n::with_lang(crate::i18n::Lang::En, || {
+            assert_eq!(parse(text).unwrap_err().to_string(), "line 3, column 3: repeated key \"a\"");
+        });
         assert!(parse("{\"a\": 1,}").is_err()); // trailing comma
         assert!(parse("[1 2]").is_err());
         assert!(parse("tru").is_err());
@@ -366,8 +375,12 @@ mod tests {
     }
 
     #[test]
-    fn test_type_names_are_polish() {
-        assert_eq!(Json::Bool(true).type_name(), "wartość logiczna");
-        assert_eq!(Json::Object(vec![]).type_name(), "obiekt");
+    fn test_type_names_in_both_languages() {
+        use crate::i18n::{with_lang, Lang};
+        with_lang(Lang::Pl, || {
+            assert_eq!(Json::Bool(true).type_name(), "wartość logiczna");
+            assert_eq!(Json::Object(vec![]).type_name(), "obiekt");
+        });
+        with_lang(Lang::En, || assert_eq!(Json::Object(vec![]).type_name(), "an object"));
     }
 }
