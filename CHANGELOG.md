@@ -1,9 +1,100 @@
 # Changelog
 
+**English** · [Polski](CHANGELOG.pl.md)
+
 All notable changes to md-files are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
+
+## [0.6.0] - 2026-12-15
+
+Share what you read. mdread publishes the document on screen to your web
+server and hands you the address; Word exports keep their diagrams and look
+like a document written in Word.
+
+### Added
+- **mdread** — "Eksport": publish the document as a self-contained HTML page
+  to a web server. "Ustaw." stores the target (`<ssh alias>:/folder/`, as
+  for `scp`) and the folder's public address in mdread's config file, so
+  they apply to every document; the "Eksport" button appears only when both
+  are set. It asks for the file name, asks before replacing a file already
+  on the server, and shows the full address with "Kopiuj" and "Otwórz" —
+  the address is already on the clipboard.
+- **mdread** — a built-in SFTP client (`russh`, `russh-sftp`; the protocol
+  `scp` uses today), so no `scp`/`ssh` program is needed: the alias is read
+  from `~/.ssh/config` (`ssh2-config`), the login uses the alias's key, and
+  the server's key must already be in `~/.ssh/known_hosts` — an unknown or
+  changed key is refused.
+- **mdread** — mermaid diagrams in Word exports are pictures drawn by
+  mdread's own mermaid.js (light theme), not source text.
+- **md-core** — `export::mermaid_blocks` / `replace_mermaid_blocks`,
+  `export::word_reference_docx` (the Word template), `base64_decode`.
+- **Windows installer** — `md-files-<version>-setup.exe` (Inno Setup, per
+  user, no administrator rights, Polish or English) and a portable zip are
+  attached to every release. Options: PATH, Explorer right-click entries,
+  mdread as the default for `.md`, Start menu shortcut; uninstall from
+  Settings → Apps. CI builds the installer, installs it on a clean machine,
+  runs the installed mdread, uninstalls it and checks that nothing is left
+  (`install/md-files.iss`, `install/test-installer.ps1`).
+- **CI** — a release tag that differs from the `Cargo.toml` version fails the
+  build.
+- **mdread** — `MDREAD_SMOKE_PUBLISH=<name>`: an end-to-end test mode for
+  "Eksport"; `MDREAD_CONFIG` and `MDREAD_SSH_DIR` point mdread at a test's own
+  config file and ssh folder (tests never touch the user's files or a real
+  server).
+- **Documentation** — README and changelog in English and Polish
+  (`README.pl.md`, `CHANGELOG.pl.md`); installing from the release files
+  comes first in the README.
+
+### Changed
+- **mdread** — the tray is folded into one faint icon (20 % visible) that
+  unfolds under the mouse into the full, opaque row of buttons.
+- **mdread** — Word exports use the styles of a blank document of current
+  Word: theme fonts (Aptos / Aptos Display), Normal 11 pt, Heading 1 20 pt,
+  Heading 2 16 pt, Heading 3 14 pt, Title 28 pt, code in Consolas (was
+  Montserrat 9 pt and Courier New).
+- **mdread** — Escape closes an open dialog first, the window only when none
+  is open.
+- Rust 1.89 or newer is required (the SFTP client needs it).
+
+## [0.5.0] - 2026-12-15
+
+Save what you read. mdread saves the document on screen as Markdown, a
+self-contained HTML page or a Word document, from a tray that floats in the
+corner of the page or with one shortcut each — without giving up any of the
+window to the application. Word documents are built inside mdread; pandoc is
+not needed for them.
+
+### Added
+- **mdread** — a save tray in the top-right corner of the page: three
+  buttons (MD, HTML, DOCX), semi-transparent while you read and fully
+  visible under the mouse; it takes no space from the document and moves
+  below the ITA-MD toolbar when a source has one. Shortcuts: **Ctrl+S**
+  Markdown, **Ctrl+H** HTML, **Ctrl+W** Word. Each opens "Save as" in the
+  document's folder with the document's name suggested; a notice in the
+  corner reports the result or the reason for a failure. Markdown is a byte
+  copy of the source; HTML and Word get the deliverable (working notes
+  stripped, ITA-MD compiled for the active "Podgląd dla profilu…" fact set,
+  otherwise stripped with every branch kept and a warning). The conversion
+  runs in the background, so a large document never freezes the window, and
+  the source file is never overwritten by a save.
+- **md-core** — `export` module, shared by the tools: `deliverable` (the
+  source → deliverable step), `inline_local_images`, `standalone_html`, and,
+  with the `docx` feature, `docx_bytes`: Word documents built in-process by
+  the `md2star-rs` library (no network, no pandoc), with two tables that
+  follow each other kept apart (Word would merge them). `itamd::
+  compile_with_facts_file` is the one compile step of every tool.
+- **mdread** — `MDREAD_SMOKE_EXPORT=<dir>`: an end-to-end test mode in which
+  the page presses the three shortcuts and clicks the three buttons; it exits
+  0 only when all six files are written and valid.
+
+### Changed
+- **mdread** — the smoke-test modes no longer show a window or take the
+  focus.
+- **md2html** — image inlining (`--embed`) and ITA-MD compilation come from
+  `md-core` (same output).
+- Rust 1.88 or newer is required (the Word export library needs it).
 
 ## [0.4.0] - 2026-10-12
 

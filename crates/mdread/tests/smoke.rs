@@ -5,8 +5,8 @@
 //! protocol-registration bugs (e.g. the wry http-vs-https scheme mismatch
 //! that made every page fail with ERR_CONNECTION_REFUSED).
 //!
-//! Windows-only: it needs a desktop session and the WebView2 runtime. A
-//! window flashes briefly while the test runs.
+//! Windows-only: it needs a desktop session and the WebView2 runtime. The
+//! smoke modes never show the window (it stays hidden and unfocused).
 
 #![cfg(windows)]
 
@@ -80,6 +80,96 @@ fn itamd_source_renders_its_directives_as_chips() {
     // 7 rows, 1 table directive.
     assert_eq!(chips, 4 + 2 + 7 + 1, "ITA-MD chips rendered");
     assert_eq!(stubs, 0, "an annotated source has no stubs");
+}
+
+/// The save tray and shortcuts end to end: the page itself presses Ctrl+S,
+/// Ctrl+H and Ctrl+W and clicks the three tray buttons; mdread exits 0 only
+/// when all six files are written and valid (MDREAD_SMOKE_EXPORT).
+#[test]
+fn save_tray_and_shortcuts_write_md_html_and_docx() {
+    let _guard = serial();
+    let demo = Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("..").join("demo").join("manual-test.md");
+    let out_dir = std::env::temp_dir().join(format!("mdread_smoke_export_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&out_dir);
+    std::fs::create_dir_all(&out_dir).unwrap();
+
+    let out = Command::new(env!("CARGO_BIN_EXE_mdread"))
+        .arg(&demo)
+        .env("MDREAD_SMOKE_EXPORT", &out_dir)
+        .env("MDREAD_CONFIG", out_dir.join("mdread.conf"))
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "export smoke failed (exit {:?}); stderr:\n{stderr}", out.status.code());
+    assert!(stderr.contains("export smoke OK"), "stderr:\n{stderr}");
+    // At rest one faint icon; unfolded, opaque, with the three save buttons
+    // (no "Eksport": nothing is configured).
+    assert!(stderr.contains("tray rest=1,opacity=0.2,position=fixed,"), "stderr:\n{stderr}");
+    assert!(stderr.contains(",saves=3,export=0,open-opacity=1"), "stderr:\n{stderr}");
+    for name in ["key.md", "btn.md", "key.html", "btn.html", "key.docx", "btn.docx"] {
+        assert!(out_dir.join(format!("manual-test.{name}")).is_file(), "{name} missing");
+    }
+    // The mermaid diagram became a picture next to the document's image.
+    assert!(!stderr.contains("zapisane jako tekst"), "a diagram was left as text; stderr:\n{stderr}");
+    for name in ["key.docx", "btn.docx"] {
+        let bytes = std::fs::read(out_dir.join(format!("manual-test.{name}"))).unwrap();
+        let archive = zip::ZipArchive::new(std::io::Cursor::new(bytes)).unwrap();
+        let media = archive.file_names().filter(|n| n.starts_with("word/media/")).count();
+        assert_eq!(media, 2, "{name}: the image and the diagram");
+    }
+    let _ = std::fs::remove_dir_all(&out_dir);
+}
+
+#[path = "support/sftp_server.rs"]
+mod sftp_server;
+
+/// "Eksport" end to end against an SSH/SFTP server inside this test: the
+/// page clicks the export button, answers the name dialog, publishes, then
+/// publishes again and accepts "replace". mdread reads its settings, ssh
+/// config, key and known_hosts only from the test's own files.
+#[test]
+fn export_button_publishes_to_the_configured_server() {
+    let _guard = serial();
+    let demo = Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("..").join("demo").join("manual-test.md");
+    let dir = std::env::temp_dir().join(format!("mdread_smoke_publish_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+
+    let (private_key, public_key) = sftp_server::client_key();
+    let server = sftp_server::TestServer::start(public_key);
+    let key_path = dir.join("id_ed25519");
+    std::fs::write(&key_path, private_key).unwrap();
+    std::fs::write(dir.join("known_hosts"), server.known_hosts_line()).unwrap();
+    std::fs::write(
+        dir.join("config"),
+        format!(
+            "Host testsrv\n    HostName 127.0.0.1\n    Port {}\n    User tester\n    IdentityFile {}\n",
+            server.port,
+            key_path.to_string_lossy().replace('\\', "/")
+        ),
+    )
+    .unwrap();
+    let config = dir.join("mdread.conf");
+    std::fs::write(&config, "publish_target=testsrv:/srv/site/\npublish_url=https://files.example.test\n").unwrap();
+
+    let out = Command::new(env!("CARGO_BIN_EXE_mdread"))
+        .arg(&demo)
+        .env("MDREAD_SMOKE_PUBLISH", "raport testowy.html")
+        .env("MDREAD_CONFIG", &config)
+        .env("MDREAD_SSH_DIR", &dir)
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "publish smoke failed (exit {:?}); stderr:\n{stderr}", out.status.code());
+    assert!(stderr.contains("publish smoke OK"), "stderr:\n{stderr}");
+    assert!(stderr.contains(",export=1,"), "the export button is offered; stderr:\n{stderr}");
+    assert!(stderr.contains("already there, replace asked"), "stderr:\n{stderr}");
+    assert!(stderr.contains("https://files.example.test/raport%20testowy.html"), "stderr:\n{stderr}");
+    let files = server.files.lock().unwrap();
+    let page = files.get("/srv/site/raport testowy.html").expect("the page is on the server");
+    assert!(page.starts_with(b"<!DOCTYPE html>"), "a complete HTML page");
+    drop(files);
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]

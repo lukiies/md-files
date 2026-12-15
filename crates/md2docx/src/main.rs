@@ -136,15 +136,7 @@ fn main() -> ExitCode {
     let compiled = match &itamd_profile {
         Some(facts_path) => {
             let doc_dir = md_core::doc_base_dir(&input).unwrap_or_else(|| resource_dir.clone());
-            let (vocabulary, problems) = itamd::vocabulary_for(&doc_dir);
-            if !problems.is_empty() {
-                return fail_itamd(&problems);
-            }
-            let facts = match itamd::load_facts(facts_path) {
-                Ok(f) => f,
-                Err(problems) => return fail_itamd(&problems),
-            };
-            match itamd::compile(&text, &facts, &itamd::CompileOptions { vocabulary: vocabulary.as_ref() }) {
+            match itamd::compile_with_facts_file(&text, Some(&doc_dir), facts_path) {
                 Ok(c) => Some(c.text),
                 Err(problems) => return fail_itamd(&problems),
             }

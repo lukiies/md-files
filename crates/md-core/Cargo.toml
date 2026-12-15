@@ -6,5 +6,16 @@ edition.workspace = true
 license.workspace = true
 authors.workspace = true
 
+[features]
+# In-process Word (.docx) export (export::docx_bytes) through md2star-rs.
+docx = ["dep:md2star-rs", "dep:zip"]
+
 [dependencies]
 pulldown-cmark = { workspace = true }
+# No default features: no CLI, no SVG rasteriser, no network access.
+md2star-rs = { version = "0.5", default-features = false, optional = true }
+# Rewrites the Word template's styles (the same zip crate md2star-rs uses).
+zip = { version = "2", default-features = false, features = ["deflate"], optional = true }
+
+[dev-dependencies]
+zip = { version = "2", default-features = false, features = ["deflate"] }

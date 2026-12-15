@@ -135,20 +135,10 @@ fn main() -> ExitCode {
     // --itamd-profile: compile the conditional directives for one
     // configuration (fail closed: any ITA-MD error stops the conversion).
     let markdown = match &itamd_profile {
-        Some(facts_path) => {
-            if !vocabulary_problems.is_empty() {
-                return fail_itamd(&vocabulary_problems);
-            }
-            let facts = match itamd::load_facts(facts_path) {
-                Ok(f) => f,
-                Err(problems) => return fail_itamd(&problems),
-            };
-            let options = itamd::CompileOptions { vocabulary: vocabulary.as_ref() };
-            match itamd::compile(&markdown, &facts, &options) {
-                Ok(compiled) => compiled.text,
-                Err(problems) => return fail_itamd(&problems),
-            }
-        }
+        Some(facts_path) => match itamd::compile_with_facts_file(&markdown, base_dir.as_deref(), facts_path) {
+            Ok(compiled) => compiled.text,
+            Err(problems) => return fail_itamd(&problems),
+        },
         None => markdown,
     };
 
@@ -190,7 +180,7 @@ fn main() -> ExitCode {
     // self-contained (openable from anywhere, no files needed next to it).
     if embed {
         if let Some(dir) = &base_dir {
-            body = inline_local_images(&body, dir);
+            body = md_core::export::inline_local_images(&body, dir);
         }
     }
 
@@ -219,44 +209,6 @@ fn main() -> ExitCode {
         None => print!("{html}"),
     }
     ExitCode::SUCCESS
-}
-
-/// Replace `src="<local path>"` attributes with `data:` URIs for every local
-/// image that exists on disk relative to `base_dir`. External URLs and
-/// already-inlined images are left untouched.
-fn inline_local_images(body: &str, base_dir: &std::path::Path) -> String {
-    let mut out = String::with_capacity(body.len());
-    let mut rest = body;
-    while let Some(idx) = rest.find("src=\"") {
-        let (before, after) = rest.split_at(idx + 5);
-        out.push_str(before);
-        let Some(end) = after.find('"') else {
-            out.push_str(after);
-            return out;
-        };
-        let url = &after[..end];
-        rest = &after[end..];
-        if url.is_empty() || url.starts_with('#') || url.starts_with("//") || md_core::has_uri_scheme(url) {
-            out.push_str(url);
-            continue;
-        }
-        let decoded = md_core::percent_decode(url);
-        let rel = std::path::Path::new(&decoded);
-        let abs = if rel.is_absolute() { rel.to_path_buf() } else { base_dir.join(rel) };
-        let abs = md_core::normalize_path(&abs);
-        match std::fs::read(&abs) {
-            Ok(bytes) => {
-                out.push_str(&format!(
-                    "data:{};base64,{}",
-                    md_core::mime_for(&abs),
-                    md_core::base64_encode(&bytes)
-                ));
-            }
-            Err(_) => out.push_str(url),
-        }
-    }
-    out.push_str(rest);
-    out
 }
 
 fn fail(msg: &str) -> ExitCode {

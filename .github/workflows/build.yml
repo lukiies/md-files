@@ -19,8 +19,23 @@ jobs:
           - os: macos-latest
             name: macos-arm64
     runs-on: ${{ matrix.os }}
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
+
+      # The version has one source: [workspace.package] version in Cargo.toml.
+      # A release tag that says otherwise fails the build.
+      - name: Version
+        shell: bash
+        run: |
+          ver=$(grep -m1 '^version' Cargo.toml | sed -E 's/.*"(.*)".*/\1/')
+          echo "VERSION=$ver" >> "$GITHUB_ENV"
+          echo "version $ver"
+          if [[ "$GITHUB_REF" == refs/tags/v* && "${GITHUB_REF_NAME#v}" != "$ver" ]]; then
+            echo "::error::tag $GITHUB_REF_NAME does not match the Cargo.toml version $ver"
+            exit 1
+          fi
 
       - name: Install Linux WebKitGTK
         if: runner.os == 'Linux'
@@ -43,6 +58,40 @@ jobs:
           else
             cp target/release/mdread target/release/md2html target/release/md2docx dist/
           fi
+
+      # Windows: the installer (Inno Setup) and a portable zip, both tested
+      # and, for a v* tag, attached to the GitHub release.
+      - name: Installer
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $iscc = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress }
+          & $iscc /Qp "/DAppVersion=$env:VERSION" install\md-files.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $zip = "dist\md-files-$env:VERSION-windows-x64.zip"
+          Compress-Archive -Path dist\mdread.exe, dist\md2html.exe, dist\md2docx.exe, README.md, README.pl.md, CHANGELOG.md, CHANGELOG.pl.md, LICENSE -DestinationPath $zip
+          Get-ChildItem dist | Format-Table Name, Length
+
+      - name: Test installer
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./install/test-installer.ps1 -Setup "dist/md-files-$env:VERSION-setup.exe" -Doc demo/manual-test.md
+
+      - name: Attach to the GitHub release
+        if: runner.os == 'Windows' && startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for i in $(seq 1 40); do
+            gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 && break
+            echo "waiting for the release $GITHUB_REF_NAME ($i)"
+            sleep 15
+          done
+          gh release upload "$GITHUB_REF_NAME" \
+            "dist/md-files-$VERSION-setup.exe" \
+            "dist/md-files-$VERSION-windows-x64.zip" --clobber
 
       - uses: actions/upload-artifact@v4
         with:

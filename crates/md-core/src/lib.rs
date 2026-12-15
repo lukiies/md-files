@@ -24,6 +24,7 @@ use std::path::{Component, Path, PathBuf};
 
 use pulldown_cmark::{html, CodeBlockKind, Event, Options, Parser, Tag, TagEnd};
 
+pub mod export;
 pub mod itamd;
 pub mod json;
 mod source;
@@ -435,9 +436,43 @@ pub fn base64_encode(data: &[u8]) -> String {
     out
 }
 
+/// Standard base64 decoding (padding optional, no whitespace); `None` for
+/// anything that is not base64.
+pub fn base64_decode(text: &str) -> Option<Vec<u8>> {
+    let value = |c: u8| -> Option<u32> {
+        Some(match c {
+            b'A'..=b'Z' => c - b'A',
+            b'a'..=b'z' => c - b'a' + 26,
+            b'0'..=b'9' => c - b'0' + 52,
+            b'+' => 62,
+            b'/' => 63,
+            _ => return None,
+        } as u32)
+    };
+    let text = text.trim_end_matches('=').as_bytes();
+    if text.len() % 4 == 1 {
+        return None;
+    }
+    let mut out = Vec::with_capacity(text.len() * 3 / 4);
+    for chunk in text.chunks(4) {
+        let mut n = 0u32;
+        for (i, &c) in chunk.iter().enumerate() {
+            n |= value(c)? << (18 - 6 * i);
+        }
+        out.push((n >> 16) as u8);
+        if chunk.len() > 2 {
+            out.push((n >> 8) as u8);
+        }
+        if chunk.len() > 3 {
+            out.push(n as u8);
+        }
+    }
+    Some(out)
+}
+
 /// True if a fenced code-block info string selects the mermaid language
 /// (first whitespace-separated token, case-insensitive).
-fn is_mermaid(info: &str) -> bool {
+pub(crate) fn is_mermaid(info: &str) -> bool {
     info.split_whitespace()
         .next()
         .map(|tok| tok.eq_ignore_ascii_case("mermaid"))
@@ -1228,5 +1263,11 @@ mod tests {
         assert_eq!(base64_encode(b"fo"), "Zm8=");
         assert_eq!(base64_encode(b"foo"), "Zm9v");
         assert_eq!(base64_encode(b"foobar"), "Zm9vYmFy");
+        for sample in [&b""[..], b"f", b"fo", b"foo", b"foob", b"\x00\xff\x80binary"] {
+            assert_eq!(base64_decode(&base64_encode(sample)).as_deref(), Some(sample));
+        }
+        assert_eq!(base64_decode("Zm8").as_deref(), Some(&b"fo"[..]), "padding optional");
+        assert_eq!(base64_decode("Zm9v!"), None);
+        assert_eq!(base64_decode("Z"), None);
     }
 }
