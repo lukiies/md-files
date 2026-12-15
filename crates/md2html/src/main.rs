@@ -173,10 +173,16 @@ fn main() -> ExitCode {
     };
 
     // ITA-MD: the project's fact vocabulary, found from the input's folder.
-    let (vocabulary, vocabulary_problems) = match &base_dir {
+    let (vocabulary, mut vocabulary_problems) = match &base_dir {
         Some(dir) => itamd::vocabulary_for(dir),
         None => (None, Vec::new()),
     };
+    // ITA-MD settings (stub wordings, levels), found the same way.
+    let (settings, settings_problems) = match &base_dir {
+        Some(dir) => itamd::settings_for(dir),
+        None => (None, Vec::new()),
+    };
+    vocabulary_problems.extend(settings_problems);
 
     // --itamd-profile: compile the conditional directives for one
     // configuration (fail closed: any ITA-MD error stops the conversion).
@@ -194,7 +200,7 @@ fn main() -> ExitCode {
     let markdown = if strip_notes {
         let stripped = md_core::strip_source_notes(&markdown);
         if stripped.itamd_directives > 0 {
-            eprintln!("md2html: {}", itamd::WARNING_UNCOMPILED);
+            eprintln!("md2html: {}", itamd::warning_uncompiled());
         }
         stripped.text
     } else if itamd_profile.is_none() {
@@ -202,6 +208,7 @@ fn main() -> ExitCode {
             &markdown,
             &itamd::AnnotateOptions {
                 vocabulary: vocabulary.as_ref(),
+                settings: settings.as_ref(),
                 extra: vocabulary_problems,
                 ..Default::default()
             },
@@ -225,7 +232,7 @@ fn main() -> ExitCode {
     // location in a normal browser) — matching MDView's --html behavior.
     let mut body = render(&markdown, &RenderOptions::default()).body;
     if itamd_profile.is_some() {
-        body = itamd::dim_stubs(&body);
+        body = itamd::dim_stubs(&body, settings.as_ref());
     }
 
     // --embed: inline every local image as a data: URI so the page is fully

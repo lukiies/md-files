@@ -40,9 +40,6 @@ pub struct Deliverable {
     /// the ones a compiled text holds); `None` without a usable settings
     /// file.
     pub settings: Option<itamd::Settings>,
-    /// The source is an ITA-MD source ([`itamd::is_source`]): in Word its
-    /// anchors go and its internal links become their words.
-    pub itamd_source: bool,
 }
 
 /// The source → deliverable step. With `facts` the ITA-MD directives are
@@ -62,7 +59,6 @@ pub fn deliverable(source: &str, doc_dir: &Path, facts: Option<&Path>) -> Result
         uncompiled_directives: if compiled.is_some() { 0 } else { stripped.itamd_directives },
         wants_toc: stripped.wants_toc,
         settings: itamd::settings_for(doc_dir).0,
-        itamd_source: itamd::is_source(source),
     })
 }
 
@@ -201,14 +197,9 @@ pub struct Remark {
 pub fn docx_bytes(doc: &Deliverable, base_dir: Option<&Path>) -> Result<(Vec<u8>, Vec<Remark>), String> {
     use md2star_rs::ast::Block;
 
-    // Word has no ITA-MD anchors: in an ITA-MD source they go, and internal
-    // links become their words (external links stay links). Other documents
-    // keep their `#section` links.
-    let text = if doc.itamd_source {
-        itamd::without_anchors_and_internal_links(&doc.text)
-    } else {
-        doc.text.clone()
-    };
+    // Word has no ITA-MD anchors: they go, and internal links become their
+    // words (external links stay links).
+    let text = itamd::without_anchors_and_internal_links(&doc.text);
     let mut parsed = md2star_rs::reader::read(&text);
     separate_adjacent_tables(&mut parsed.blocks);
     let mut options = md2star_rs::Options::default();
@@ -379,17 +370,6 @@ mod tests {
         assert!(d.text.contains("Only with express.") && d.text.contains("Body."));
         assert_eq!(d.uncompiled_directives, 2);
         assert!(d.wants_toc && !d.compiled && d.settings.is_none());
-        assert!(d.itamd_source);
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn test_only_itamd_sources_lose_internal_links_in_word() {
-        let dir = temp_dir("itamd_source");
-        let plain_doc = deliverable("# Guide\n\nSee [install](#install).\n\n## Install\n", &dir, None).unwrap();
-        assert!(!plain_doc.itamd_source);
-        let anchored = deliverable("## {#install} Install\n\nSee [install](#install).\n", &dir, None).unwrap();
-        assert!(anchored.itamd_source);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

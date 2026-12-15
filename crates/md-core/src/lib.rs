@@ -113,7 +113,44 @@ pub fn render(markdown: &str, opts: &RenderOptions) -> Rendered {
     let markdown = markdown.strip_prefix('\u{feff}').unwrap_or(markdown);
     let serve_root = opts.base_dir.map(|dir| serve_root_for(markdown, dir));
 
-    let parser = Parser::new_ext(markdown, md_options());
+    let mut parsed: Vec<(Event, std::ops::Range<usize>)> =
+        Parser::new_ext(markdown, md_options()).into_offset_iter().collect();
+
+    // ITA-MD anchors: `{#id} ` at the start of a unit is removed and the
+    // unit's element gets `id="id"`; in an ITA-MD source (anchors or
+    // directives) an internal link to an id the document does not have is
+    // printed as its words only. Other documents keep every link: their
+    // `#section` links (a table of contents) target heading ids the viewer
+    // does not generate.
+    let sites = itamd::anchor_sites(&parsed);
+    let itamd_source = !sites.is_empty() || itamd::contains_directives(markdown);
+    let mut known = itamd::html_ids(&parsed);
+    known.extend(sites.iter().map(|s| s.id.clone()));
+    // Table rows get their id after rendering: (row start event, id).
+    let mut row_ids: Vec<(usize, String)> = Vec::new();
+    for site in &sites {
+        if let Event::Text(text) = &parsed[site.text].0 {
+            let kept = format!("{}{}", &text[..site.range.start], &text[site.range.end..]);
+            parsed[site.text].0 = Event::Text(kept.into());
+        }
+        let id = escape_html(&site.id);
+        let replacement = match &mut parsed[site.element].0 {
+            Event::Start(Tag::Heading { id: heading_id, .. }) => {
+                *heading_id = Some(site.id.clone().into());
+                None
+            }
+            Event::Start(Tag::Paragraph) => Some(Event::Html(format!("<p id=\"{id}\">").into())),
+            Event::Start(Tag::Item) => Some(Event::Html(format!("<li id=\"{id}\">").into())),
+            _ => {
+                row_ids.push((site.element, site.id.clone()));
+                None
+            }
+        };
+        if let Some(element) = replacement {
+            parsed[site.element].0 = element;
+        }
+    }
+    let row_marker = |id: &str| format!("<!--md-core-anchor:{}-->", escape_html(id));
 
     // Transform the event stream: ```mermaid fences become
     // `<pre class="mermaid">…</pre>` (for mermaid.js to render), while every
@@ -124,9 +161,23 @@ pub fn render(markdown: &str, opts: &RenderOptions) -> Rendered {
     let mut events: Vec<Event> = Vec::new();
     let mut in_mermaid = false;
     let mut mermaid_src = String::new();
+    // A dropped internal link (its target is missing): its end goes too.
+    let mut dropped_link = false;
 
-    for event in parser {
+    for (index, (event, _)) in parsed.into_iter().enumerate() {
+        if let Some((_, id)) = row_ids.iter().find(|(at, _)| *at == index) {
+            events.push(Event::Html(row_marker(id).into()));
+        }
         match event {
+            Event::Start(Tag::Link { ref dest_url, .. })
+                if itamd_source
+                    && dest_url.len() > 1
+                    && dest_url.starts_with('#')
+                    && !known.contains(&percent_decode(&dest_url[1..])) =>
+            {
+                dropped_link = true;
+            }
+            Event::End(TagEnd::Link) if dropped_link => dropped_link = false,
             Event::Start(Tag::CodeBlock(CodeBlockKind::Fenced(ref info))) if is_mermaid(info) => {
                 in_mermaid = true;
                 mermaid_src.clear();
@@ -165,6 +216,13 @@ pub fn render(markdown: &str, opts: &RenderOptions) -> Rendered {
 
     let mut body = String::new();
     html::push_html(&mut body, events.into_iter());
+    for (_, id) in &row_ids {
+        let marker = row_marker(id);
+        let id = escape_html(id);
+        body = body
+            .replacen(&format!("{marker}<thead><tr>"), &format!("<thead><tr id=\"{id}\">"), 1)
+            .replacen(&format!("{marker}<tr>"), &format!("<tr id=\"{id}\">"), 1);
+    }
     Rendered { body, serve_root }
 }
 
@@ -1217,11 +1275,11 @@ mod tests {
 
     #[test]
     fn test_strip_notes_never_touches_code() {
-        let md = "Przykład:\n\n```markdown\n> 📝 **[WORKING NOTE]** w przykładzie\n<!-- komentarz w przykładzie -->\n> 🔀 ⟦JEŻELI tier >= T4⟧\n\n\n\nkoniec przykładu\n```\n\nInline `<!-- x -->` i `> 📝` zostają.\n\n<!-- prawdziwy komentarz -->\n> 📝 **[WORKING NOTE]** prawdziwa notatka\n\nkoniec\n";
+        let md = "Przykład:\n\n```markdown\n> 📝 **[WORKING NOTE]** w przykładzie\n<!-- komentarz w przykładzie -->\n> 🔀 ⟦JEŻELI plan >= Standard⟧\n\n\n\nkoniec przykładu\n```\n\nInline `<!-- x -->` i `> 📝` zostają.\n\n<!-- prawdziwy komentarz -->\n> 📝 **[WORKING NOTE]** prawdziwa notatka\n\nkoniec\n";
         let s = strip_source_notes(md);
         assert!(s.text.contains("> 📝 **[WORKING NOTE]** w przykładzie"), "got: {}", s.text);
         assert!(s.text.contains("<!-- komentarz w przykładzie -->"));
-        assert!(s.text.contains("> 🔀 ⟦JEŻELI tier >= T4⟧\n\n\n\nkoniec przykładu"), "blank lines in code kept: {}", s.text);
+        assert!(s.text.contains("> 🔀 ⟦JEŻELI plan >= Standard⟧\n\n\n\nkoniec przykładu"), "blank lines in code kept: {}", s.text);
         assert!(s.text.contains("`<!-- x -->`"));
         assert!(!s.text.contains("prawdziwy komentarz"));
         assert!(!s.text.contains("prawdziwa notatka"));
@@ -1232,21 +1290,61 @@ mod tests {
     fn test_strip_notes_removes_itamd_directives() {
         // A directive line leaves together with ONE blank line after it, so a
         // blank line meant to stay after a block is written as a second one.
-        let md = "Przed.\n\n> 🔀 ⟦JEŻELI tier >= T4⟧\n\n6. Punkt ⟦JEŻELI ef⟧z EF⟦KONIEC⟧.\n> 🔀 ⟦KONIEC⟧\n\n\nPo.\n";
+        let md = "Before.\n\n> 🔀 ⟦JEŻELI plan >= Standard⟧\n\n6. Item ⟦IF express⟧with express⟦END⟧.\n> 🔀 ⟦KONIEC⟧\n\n\nAfter.\n";
         let s = strip_source_notes(md);
-        assert_eq!(s.text, "Przed.\n\n6. Punkt z EF.\n\nPo.");
+        assert_eq!(s.text, "Before.\n\n6. Item with express.\n\nAfter.");
         assert_eq!(s.itamd_directives, 4);
     }
 
     #[test]
     fn test_wrap_includes_itamd_assets_only_for_annotated_bodies() {
-        let a = itamd::annotate("> 🔀 ⟦JEŻELI ef⟧\n\n6. x\n> 🔀 ⟦KONIEC⟧\n", &itamd::AnnotateOptions::default());
+        let a = itamd::annotate("> 🔀 ⟦IF express⟧\n\n6. x\n> 🔀 ⟦KONIEC⟧\n", &itamd::AnnotateOptions::default());
         let body = markdown_to_html(&a.markdown, None);
         let page = wrap_html(&body, &PageOptions { itamd_hidden: true, ..Default::default() });
         assert!(page.contains("<html class=\"imd-ukryj\">"));
         assert!(page.contains(".imd-gal") && page.contains("itamd-ukryj"));
         let plain = wrap_html(&markdown_to_html("# x", None), &PageOptions::default());
         assert!(!plain.contains(".imd-gal") && plain.contains("<html>"));
+    }
+
+    #[test]
+    fn test_anchors_become_element_ids() {
+        let md = "## {#intro} Intro\n\n{#para} A paragraph.\n\n1. {#first} First item.\n2. Second item.\n\n- {#loose} Loose item.\n\n  More.\n\n| {#head} Option | Fee |\n|---|---|\n| {#express} Express | 5 |\n| Pickup | 0 |\n";
+        let html = markdown_to_html(md, None);
+        assert!(html.contains("<h2 id=\"intro\">Intro</h2>"), "{html}");
+        assert!(html.contains("<p id=\"para\">A paragraph.</p>"), "{html}");
+        assert!(html.contains("<li id=\"first\">First item.</li>"), "{html}");
+        assert!(html.contains("<li id=\"loose\">\n<p>Loose item.</p>"), "{html}");
+        assert!(html.contains("<thead><tr id=\"head\"><th>Option</th>"), "{html}");
+        assert!(html.contains("<tr id=\"express\"><td>Express</td>"), "{html}");
+        assert!(!html.contains("{#") && !html.contains("md-core-anchor"), "{html}");
+        // Not at the start of a unit, or in code: plain text.
+        let other = markdown_to_html("Text {#mid} here and `{#code} x`.\n\n```\n{#block} y\n```\n", None);
+        assert!(other.contains("Text {#mid} here") && other.contains("{#code} x") && other.contains("{#block} y"), "{other}");
+    }
+
+    #[test]
+    fn test_internal_links_to_missing_anchors_are_plain_text() {
+        let md = "1. {#express} Express.\n\nSee [express](#express), [nowhere](#missing), [top](#), [raw](#raw-id) and [site](https://example.com/#missing).\n\n<div id=\"raw-id\"></div>\n";
+        let html = markdown_to_html(md, None);
+        assert!(html.contains("<a href=\"#express\">express</a>"), "{html}");
+        assert!(html.contains(", nowhere, "), "{html}");
+        assert!(html.contains("<a href=\"#\">top</a>"), "{html}");
+        assert!(html.contains("<a href=\"#raw-id\">raw</a>"), "{html}");
+        assert!(html.contains("<a href=\"https://example.com/#missing\">site</a>"), "{html}");
+    }
+
+    #[test]
+    fn test_ordinary_documents_keep_their_section_links() {
+        // No ITA-MD anchor or directive: a table of contents stays clickable.
+        let md = "- [Install](#install)\n- [Usage](#usage)\n\n## Install\n\nText.\n";
+        let html = markdown_to_html(md, None);
+        assert!(html.contains("<a href=\"#install\">Install</a>"), "{html}");
+        assert!(html.contains("<a href=\"#usage\">Usage</a>"), "{html}");
+        // A directive makes it an ITA-MD source: the missing target is text.
+        let source = "> 🔀 ⟦IF express⟧\n\nSee [usage](#usage).\n> 🔀 ⟦END⟧\n";
+        let html = markdown_to_html(source, None);
+        assert!(!html.contains("href=\"#usage\""), "{html}");
     }
 
     #[test]

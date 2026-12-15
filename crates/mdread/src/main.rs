@@ -1028,7 +1028,7 @@ fn render_page(doc: &Path, dark_mode: bool, itamd_view: &ItamdView) -> std::io::
         .unwrap_or_else(|| "Markdown".to_string());
 
     // A compiled preview reads its "not applicable" stubs as secondary text.
-    let body = if compiled { itamd::dim_stubs(&rendered.body) } else { rendered.body };
+    let body = if compiled { itamd::dim_stubs(&rendered.body, itamd::settings_for(&base_dir).0.as_ref()) } else { rendered.body };
 
     Ok(md_core::wrap_html(
         &body,
@@ -1049,11 +1049,18 @@ fn render_page(doc: &Path, dark_mode: bool, itamd_view: &ItamdView) -> std::io::
 /// annotated source. Returns the Markdown to render and whether it is a
 /// compiled text.
 fn itamd_view_of(source: &str, base_dir: &Path, profile: Option<&Path>) -> (String, bool) {
-    let (vocabulary, vocabulary_problems) = itamd::vocabulary_for(base_dir);
+    let (vocabulary, mut vocabulary_problems) = itamd::vocabulary_for(base_dir);
+    let (settings, settings_problems) = itamd::settings_for(base_dir);
+    vocabulary_problems.extend(settings_problems);
     let Some(facts_path) = profile else {
         let annotated = itamd::annotate(
             source,
-            &itamd::AnnotateOptions { vocabulary: vocabulary.as_ref(), extra: vocabulary_problems, bare: false },
+            &itamd::AnnotateOptions {
+                vocabulary: vocabulary.as_ref(),
+                settings: settings.as_ref(),
+                extra: vocabulary_problems,
+                bare: false,
+            },
         );
         return (annotated.markdown, false);
     };
@@ -1067,7 +1074,12 @@ fn itamd_view_of(source: &str, base_dir: &Path, profile: Option<&Path>) -> (Stri
             let errors = problems.iter().filter(|d| d.is_error()).count();
             let annotated = itamd::annotate(
                 source,
-                &itamd::AnnotateOptions { vocabulary: vocabulary.as_ref(), extra: Vec::new(), bare: true },
+                &itamd::AnnotateOptions {
+                    vocabulary: vocabulary.as_ref(),
+                    settings: settings.as_ref(),
+                    extra: Vec::new(),
+                    bare: true,
+                },
             );
             let page = format!(
                 "{}\n\n{}\n\n{}",
@@ -1212,7 +1224,7 @@ fn prepared(doc: &Path, facts: Option<&Path>) -> Result<(md_core::export::Delive
     })?;
     let mut notes = Vec::new();
     if deliverable.uncompiled_directives > 0 {
-        notes.push(itamd::WARNING_UNCOMPILED.to_string());
+        notes.push(itamd::warning_uncompiled().to_string());
     }
     Ok((deliverable, base_dir, notes))
 }
@@ -2300,7 +2312,7 @@ mod tests {
         with_lang(Lang::Pl, || {
             // Without a profile: every branch kept, the user is warned.
             let msg = export(ExportKind::Html, &doc, None, &dir.join("a.html")).unwrap();
-            assert!(msg.contains(itamd::WARNING_UNCOMPILED), "{msg}");
+            assert!(msg.contains(itamd::warning_uncompiled()), "{msg}");
             // With the active profile: compiled for it.
             std::fs::write(dir.join("f.json"), r#"{"express": false}"#).unwrap();
             let msg = export(ExportKind::Html, &doc, Some(&dir.join("f.json")), &dir.join("b.html")).unwrap();
